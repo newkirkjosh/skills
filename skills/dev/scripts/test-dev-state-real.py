@@ -550,6 +550,29 @@ def main(script):
             next_layer_branch(f, "feat/example-ui", "main", True)
             assert_layer_branch_routes_like_folder(f, playbook)
 
+    def ref_only_first_layer(f, playbook):
+        # The first-layer branch is a local ref with no worktree, and it is the
+        # only snapshot holding the folder: origin/main and the checkout lack it.
+        f.branch("feat/example")
+        f.folder(layers=("core", "ui"), issues="core: 11\nui: 12\n",
+                 contracts=f.contract("core"), playbook=playbook)
+        f.write("example.py", "fixture = True\n")
+        f.commit("first layer implementation")
+        f.git("checkout", "-q", "main")
+        f.state["branch"] = "main"
+        f.state["issues"] = {"11": "CLOSED", "12": "OPEN"}
+
+    for playbook in ("change", "bug-fix"):
+        for ui_branch in ("absent", "ref only", "worktree"):
+            @test("L2: declared later layer branch (" + ui_branch + ") routes like folder held only "
+                  + "by ref-only " + playbook + " first-layer branch")
+            def ref_only_first_layer_branch(f, playbook=playbook, ui_branch=ui_branch):
+                ref_only_first_layer(f, playbook)
+                if ui_branch != "absent":
+                    next_layer_branch(f, "feat/example-ui", "refs/remotes/origin/main",
+                                      ui_branch == "worktree")
+                assert_layer_branch_routes_like_folder(f, playbook)
+
     @test("L1: undeclared suffix branch does not borrow merged and archived first-layer folder")
     def undeclared_suffix_after_merge(f):
         merged_first_without_next_branch(f, None, False)
@@ -598,6 +621,16 @@ def main(script):
                 remote_head_fixture(f, remote)
                 remote_only_head(f, remote)
                 f.inspect(script, [target], error="unavailable")
+
+        @test("S1: requested sync needs the local branch head, not a matching remote-tracking ref, for "
+              + target + " input")
+        def sync_needs_local_head(f, target=target):
+            remote_head_fixture(f)
+            remote_only_head(f, "match")
+            # Control: plain inspection still reads the matching remote-tracking head.
+            f.inspect(script, [target], CLASSIFY)
+            f.inspect(script, [target, "--sync-pr", "23", "--expected-head", f.head,
+                               "--default-sha", f.base], error="sync interrupted")
 
     def ledger_fixture(f, record):
         f.implementation(prefix="openspec/changes/archive/")
@@ -650,6 +683,25 @@ def main(script):
             f.trees.append({"branch": branch, "display": branch + " (branch only)",
                             "head": {"sha": f.head}})
             f.inspect(script, ["feat-example"], CLASSIFY)
+
+    for issue_state in ("OPEN", "CLOSED"):
+        for target in ("feat-example", "feat/example", "23"):
+            @test("W1: merged branch listed only as a branch-only wt item closes out for "
+                  + issue_state.lower() + " issue and " + target + " input")
+            def merged_branch_only_item(f, issue_state=issue_state, target=target):
+                f.implementation()
+                f.trees = []  # The worktree was removed; the local branch remains.
+                f.git("checkout", "-q", "main")
+                f.state["branch"] = "main"
+                f.state["issues"] = {"11": issue_state}
+                f.pr(state="MERGED")
+                # Control: absent from wt list entirely, no close-out row applies.
+                f.inspect(script, [target],
+                          CLASSIFY if issue_state == "OPEN" else "Phase 6: Cleanup")
+                f.trees.append({"branch": "feat/example",
+                                "display": "feat/example (branch only)",
+                                "head": {"sha": f.head}})
+                f.inspect(script, [target], "Phase 6: Close-out")
 
     failed = 0
     for name, function in tests:
