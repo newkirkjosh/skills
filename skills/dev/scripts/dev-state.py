@@ -46,9 +46,6 @@ def inspect(args):
 
     common = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip())
     root_branch = git("symbolic-ref", "-q", "--short", "HEAD", optional=True).stdout.strip()
-    repo = read_json("gh", "repo", "view", "--json", "nameWithOwner,defaultBranchRef")
-    default = repo["defaultBranchRef"]["name"]
-    base = "origin/" + default
     trees = read_json("wt", "list", "--format=json")
     trees = trees["items"] if isinstance(trees, dict) else trees
     # wt also lists branches without a worktree: they count as "in wt list",
@@ -58,6 +55,38 @@ def inspect(args):
     branches = git("for-each-ref", "--format=%(refname:short)", "refs/heads/").stdout.splitlines()
     target = args.change
     explicit_pr = target.isdigit() or bool(re.fullmatch(r"https://github\.com/[^/]+/[^/]+/pull/\d+", target))
+
+    def check_sync(change, allowed):
+        journal = common / "team/changes" / change / "sync-progress"
+        if journal.is_file() and not re.search(r"^handed-off\s+\S+", journal.read_text(), re.M):
+            raise EvidenceError("sync interrupted: unfinished journal")
+        for tree in trees:
+            if (tree.get("branch") in allowed and git("-C", tree["worktree"]["path"], "rev-parse", "-q",
+                                                      "--verify", "MERGE_HEAD", optional=True).returncode == 0):
+                raise EvidenceError("sync interrupted: merge in progress")
+
+    # Routing step 1 precedes every GitHub read: for change or branch input,
+    # check the target-derived change's exact branches and the layers its
+    # locally readable tasks.md declares. The full check follows resolution.
+    early = (target.replace("/", "-", 1), target) if "/" in target else (target, target.replace("-", "/", 1))
+    if not explicit_pr and re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)+", early[0]):
+        early_allowed = {early[0].replace("-", "/", 1), early[1]}
+        early_tasks = []
+        for name in ("openspec/changes/", "openspec/changes/archive/"):
+            name += early[0] + "/tasks.md"
+            for directory in [root] + [Path(t["worktree"]["path"]) for t in trees if t.get("branch") in early_allowed]:
+                if (directory / name).is_file():
+                    early_tasks.append((directory / name).read_text())
+            for branch in early_allowed & set(branches):
+                shown = git("show", f"refs/heads/{branch}:{name}", optional=True)
+                if shown.returncode == 0:
+                    early_tasks.append(shown.stdout)
+        early_allowed |= {early[0].replace("-", "/", 1) + "-" + layer for text in early_tasks
+                          for layer in re.findall(r"^##\s+:([a-z0-9-]+)\s*$", text, re.M)}
+        check_sync(early[0], early_allowed)
+    repo = read_json("gh", "repo", "view", "--json", "nameWithOwner,defaultBranchRef")
+    default = repo["defaultBranchRef"]["name"]
+    base = "origin/" + default
 
     def check_pr_repository(pr):
         match = re.fullmatch(r"https://github\.com/([^/]+/[^/]+)/pull/\d+", pr["url"])
@@ -249,12 +278,7 @@ def inspect(args):
     relevant = sorted(b for b in allowed if head_ref(b))
     relevant_trees = [t for t in trees if t.get("branch") in allowed]
 
-    journal = common / "team/changes" / change / "sync-progress"
-    if journal.is_file() and not re.search(r"^handed-off\s+\S+", journal.read_text(), re.M):
-        raise EvidenceError("sync interrupted: unfinished journal")
-    for tree in relevant_trees:
-        if git("-C", tree["worktree"]["path"], "rev-parse", "-q", "--verify", "MERGE_HEAD", optional=True).returncode == 0:
-            raise EvidenceError("sync interrupted: merge in progress")
+    check_sync(change, allowed)
 
     prs = [pr for branch in relevant or [stem_branch] for pr in branch_prs(branch)]
     if target_pr and all(p["number"] != target_pr["number"] for p in prs):
