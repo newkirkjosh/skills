@@ -755,6 +755,39 @@ def main(script):
             for target in ("feat-example", "feat/example"):
                 f.inspect(script, [target], error="unavailable", absent="sync interrupted")
 
+    # A team re-invocation with no recoverable change state: no verified folder,
+    # no change branch or worktree, and GitHub answers with no PR for it.
+    for target in ("feat-example", "feat/example"):
+        @test("M1: re-evaluation without any change state reports missing change state for "
+              + target + " input")
+        def reevaluate_nothing(f, target=target):
+            f.inspect(script, [target, "--reevaluate-head", f.base], error="missing change state")
+
+        @test("M1: re-evaluation without change state and GitHub unavailable still fails unavailable for "
+              + target + " input")
+        def reevaluate_nothing_offline(f, target=target):
+            f.state["gh_unavailable"] = True
+            f.inspect(script, [target, "--reevaluate-head", f.base], error="unavailable",
+                      absent="missing change state")
+
+        @test("M1: re-evaluation with change state but another head still reports head mismatch for "
+              + target + " input")
+        def reevaluate_other_head(f, target=target):
+            f.implementation()
+            f.inspect(script, [target, "--reevaluate-head", f.base], error="head mismatch",
+                      absent="missing change state")
+
+    @test("M1: sync of a PR GitHub reports not found without change state reports missing change state")
+    def sync_nothing(f):
+        f.inspect(script, ["feat-example", "--sync-pr", "23", "--expected-head", f.base,
+                           "--default-sha", f.base], error="missing change state")
+
+    @test("M1: sync without change state and GitHub unavailable still fails unavailable")
+    def sync_nothing_offline(f):
+        f.state["gh_unavailable"] = True
+        f.inspect(script, ["feat-example", "--sync-pr", "23", "--expected-head", f.base,
+                           "--default-sha", f.base], error="unavailable", absent="missing change state")
+
     failed = 0
     for name, function in tests:
         try:

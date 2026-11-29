@@ -62,6 +62,8 @@ def fake():
                 value = [p for p in value if p["state"] == wanted]
         elif args[:2] == ["pr", "view"]:
             if state.get("gh_unavailable"):
+                # An outage, distinct from GitHub answering "no pull requests found".
+                print("offline API unavailable", file=sys.stderr)
                 return 1
             ident = args[2] if len(args) > 2 and not args[2].startswith("-") else state["branch"]
             matches = [p for p in state["prs"] if ident in
@@ -451,6 +453,31 @@ def run_tests(script):
                      args=[target], error="sync interrupted", mutate=update(**marker, **{outage: True}))
         case("no interrupted sync with " + outage + " still fails unavailable", error="unavailable",
              absent="sync interrupted", mutate=update(**{outage: True}))
+    # A team re-invocation with no recoverable change state (no verified
+    # folder, branch, worktree or PR, as GitHub answers) is missing state,
+    # never a head mismatch, an unavailable read or new work.
+    nowhere = update(files={}, branches=[], worktree=False)
+    for target in (CHANGE, BRANCH):
+        case("re-evaluation without any change state reports missing change state for " + target + " input",
+             args=[target, "--reevaluate-head", HEAD], error="missing change state", absent="Step:",
+             mutate=nowhere)
+        case("re-evaluation without change state and GitHub unavailable still fails unavailable for "
+             + target + " input", args=[target, "--reevaluate-head", HEAD], error="unavailable",
+             absent="missing change state", mutate=combine(nowhere, update(gh_unavailable=True)))
+        case("re-evaluation with change state but another head still reports head mismatch for "
+             + target + " input", args=[target, "--reevaluate-head", BASE], error="head mismatch",
+             absent="missing change state")
+        # An open PR is change state; without its local head it stays unavailable.
+        case("re-evaluation with only an open PR is not missing change state for " + target + " input",
+             args=[target, "--reevaluate-head", HEAD], error="unavailable PR head",
+             absent="missing change state", mutate=combine(nowhere, update(prs=[pr()])))
+    case("sync of a PR GitHub reports not found without change state reports missing change state",
+         args=sync, error="missing change state", absent="Step:", mutate=nowhere)
+    case("sync without change state and GitHub unavailable still fails unavailable", args=sync,
+         error="unavailable", absent="missing change state",
+         mutate=combine(nowhere, update(gh_unavailable=True)))
+    case("sync of an existing PR without local state is not missing change state", args=sync,
+         error="unavailable PR head", absent="missing change state", mutate=combine(nowhere, update(prs=[pr()])))
     case("unavailable tracker evidence fails closed", error="unavailable", mutate=update(issue_unavailable=True))
     case("ambiguous open PR evidence fails closed", error="ambiguous", mutate=update(prs=[pr(), pr(number=24)]))
     case("partial sync options rejected", args=[CHANGE, "--sync-pr", "23"], error="usage")
