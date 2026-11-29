@@ -51,7 +51,9 @@ def inspect(args):
     base = "origin/" + default
     trees = read_json("wt", "list", "--format=json")
     trees = trees["items"] if isinstance(trees, dict) else trees
-    # wt also lists branches without a worktree; those carry no worktree key.
+    # wt also lists branches without a worktree: they count as "in wt list",
+    # but only items with a worktree path are filesystem worktrees.
+    listed = {t["branch"] for t in trees if isinstance(t, dict) and t.get("branch")}
     trees = [t for t in trees if isinstance(t, dict) and (t.get("worktree") or {}).get("path")]
     branches = git("for-each-ref", "--format=%(refname:short)", "refs/heads/").stdout.splitlines()
     target = args.change
@@ -189,9 +191,14 @@ def inspect(args):
         match = re.match(r"openspec/changes/(?:archive/)?([^/]+)/", path)
         if match:
             names.add(match[1])
-    # Include branch snapshots when the worktree and default archive are absent.
-    if "/" in target and head_ref(stem_branch):
-        for path in git("ls-tree", "-r", "--name-only", head_ref(stem_branch), "--", "openspec/changes", optional=True).stdout.splitlines():
+    # Include branch snapshots when the worktree and default archive are absent:
+    # the requested branch, and any local first-layer branch its suffix implies.
+    snapshot_refs = [head_ref(stem_branch)] if "/" in target and head_ref(stem_branch) else []
+    if "/" in target:
+        snapshot_refs += ["refs/heads/" + target[:i] for i, c in enumerate(target)
+                          if c == "-" and "/" in target[:i] and target[:i] in branches]
+    for snapshot in snapshot_refs:
+        for path in git("ls-tree", "-r", "--name-only", snapshot, "--", "openspec/changes", optional=True).stdout.splitlines():
             match = re.match(r"openspec/changes/(?:archive/)?([^/]+)/", path)
             if match:
                 names.add(match[1])
@@ -380,7 +387,8 @@ def inspect(args):
         pr = read_json("gh", "pr", "view", args.sync_pr, "--json", PR_FIELDS)
         check_pr_repository(pr)
         branch = pr["headRefName"]
-        ref = head_ref(branch) if branch in relevant else None
+        # A requested sync checks the local branch head only (lifecycle.md).
+        ref = "refs/heads/" + branch if branch in relevant and branch in branches else None
         head = git("rev-parse", ref, optional=True) if ref else None
         if (pr["state"] != "OPEN" or pr["baseRefName"] != default or pr["headRefOid"] != args.expected_head
                 or not head or head.returncode or head.stdout.strip() != args.expected_head):
@@ -398,7 +406,7 @@ def inspect(args):
             return "Reconstruct Scope Brief"
         if contents["issues.md"] is None:
             return "Phase 1: Issue creation"
-        if any(p["state"] == "MERGED" and p["headRefName"] in {t["branch"] for t in relevant_trees} for p in prs):
+        if any(p["state"] == "MERGED" and p["headRefName"] in listed & allowed for p in prs):
             return "Phase 6: Close-out"
 
     selected = None
