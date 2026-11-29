@@ -100,7 +100,7 @@ class Fixture:
         value.update(extra)
         self.state["prs"].append(value)
 
-    def inspect(self, script, args, step=None, playbook="change", error=None, cwd=None):
+    def inspect(self, script, args, step=None, playbook="change", error=None, cwd=None, absent=None):
         fixture = self.temp / "fixture.json"
         self.state["worktrees"] = self.trees
         fixture.write_text(json.dumps(self.state))
@@ -120,6 +120,8 @@ class Fixture:
             assert result.returncode != 0 and error in output.lower(), (
                 "expected rejection containing " + repr(error) + "; got " + output.strip())
             assert "Step:" not in result.stdout, "fabricated step on rejected evidence"
+            assert not absent or absent not in output.lower(), (
+                "unexpected diagnostic " + repr(absent) + "; got " + output.strip())
         else:
             assert result.returncode == 0, "unexpected failure: " + output.strip()
             assert "Playbook: " + playbook in result.stdout.splitlines(), output.strip()
@@ -702,6 +704,56 @@ def main(script):
                                 "display": "feat/example (branch only)",
                                 "head": {"sha": f.head}})
                 f.inspect(script, [target], "Phase 6: Close-out")
+
+    # Routing step 1 precedes every GitHub read: a real unfinished journal or
+    # MERGE_HEAD in the change's worktree is reported with GitHub unavailable.
+    def git_dir(f, root):
+        return Path(f.git("rev-parse", "--path-format=absolute", "--git-dir", cwd=root))
+
+    def unfinished_journal(f):
+        journal = (Path(f.git("rev-parse", "--path-format=absolute", "--git-common-dir"))
+                   / "team/changes/feat-example/sync-progress")
+        journal.parent.mkdir(parents=True)
+        journal.write_text("expected " + f.head + "\n")
+
+    def change_merge_in_progress(f):
+        (git_dir(f, f.root) / "MERGE_HEAD").write_text(f.base + "\n")
+
+    outages = (("gh repo view", "repo_unavailable"), ("gh pr list/view", "gh_unavailable"))
+    for outage, key in outages:
+        for target in ("feat-example", "feat/example"):
+            for label, interrupt in (("unfinished sync journal", unfinished_journal),
+                                     ("change worktree MERGE_HEAD", change_merge_in_progress)):
+                @test("I1: " + label + " reports sync interrupted with " + outage
+                      + " unavailable for " + target + " input")
+                def interrupted_without_github(f, key=key, target=target, interrupt=interrupt):
+                    f.implementation()
+                    f.pr()
+                    interrupt(f)
+                    f.state[key] = True
+                    f.inspect(script, [target], error="sync interrupted")
+
+        @test("I1: no interrupted sync with " + outage + " unavailable still fails unavailable")
+        def unavailable_without_interrupt(f, key=key):
+            f.implementation()
+            f.state[key] = True
+            f.inspect(script, ["feat-example"], error="unavailable", absent="sync interrupted")
+
+    for outage, key in (("available", None),) + outages:
+        @test("I1: MERGE_HEAD in undeclared sibling feat/example-extra worktree is not this change's sync, GitHub "
+              + outage)
+        def sibling_merge_in_progress(f, key=key):
+            f.implementation()
+            sibling = f.temp / "sibling"
+            f.git("worktree", "add", "-q", "-b", "feat/example-extra", str(sibling), "main")
+            f.tree("feat/example-extra", sibling)
+            (git_dir(f, sibling) / "MERGE_HEAD").write_text(f.base + "\n")
+            if key is None:
+                f.inspect(script, ["feat-example"], CLASSIFY)
+                return
+            f.state[key] = True
+            for target in ("feat-example", "feat/example"):
+                f.inspect(script, [target], error="unavailable", absent="sync interrupted")
 
     failed = 0
     for name, function in tests:

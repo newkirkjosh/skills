@@ -44,6 +44,9 @@ def fake():
         return reject()
     if name == "gh":
         if args[:2] == ["repo", "view"]:
+            if state.get("repo_unavailable"):
+                print("offline API unavailable", file=sys.stderr)
+                return 1
             value = {"nameWithOwner": "owner/repo", "defaultBranchRef": {"name": "main"},
                      "url": "https://github.com/owner/repo"}
         elif args[:2] == ["pr", "list"]:
@@ -190,7 +193,7 @@ def run_tests(script):
         "worktree": True, "implementation": True, "ancestor": True,
     }
 
-    def case(name, step=None, playbook="change", mutate=None, args=None, error=None):
+    def case(name, step=None, playbook="change", mutate=None, args=None, error=None, absent=None):
         nonlocal total, failed
         total += 1
         state = copy.deepcopy(defaults)
@@ -247,6 +250,8 @@ def run_tests(script):
                     problems.append("expected nonzero with diagnostic " + repr(error))
                 if re.search(r"^Step: Phase [0-6]", result.stdout, re.M):
                     problems.append("fabricated lifecycle phase on error")
+                if absent and absent.lower() in (result.stdout + result.stderr).lower():
+                    problems.append("unexpected diagnostic " + repr(absent))
             else:
                 if result.returncode != 0:
                     problems.append("exit " + str(result.returncode))
@@ -436,6 +441,16 @@ def run_tests(script):
     case("interrupted sync preempts requested evaluation", args=[CHANGE, "--reevaluate-head", HEAD],
          error="sync interrupted", mutate=update(journal=True))
     case("unavailable PR evidence fails closed", error="unavailable", mutate=update(gh_unavailable=True))
+    # Routing step 1 precedes every GitHub read: an interrupted sync is
+    # reported even when the repository or PR evidence is unavailable.
+    for outage in ("repo_unavailable", "gh_unavailable"):
+        for target in (CHANGE, BRANCH):
+            for label, marker in (("unfinished sync journal", {"journal": True}),
+                                  ("merge in progress", {"merging": True})):
+                case(label + " reported with " + outage + " for " + target + " input",
+                     args=[target], error="sync interrupted", mutate=update(**marker, **{outage: True}))
+        case("no interrupted sync with " + outage + " still fails unavailable", error="unavailable",
+             absent="sync interrupted", mutate=update(**{outage: True}))
     case("unavailable tracker evidence fails closed", error="unavailable", mutate=update(issue_unavailable=True))
     case("ambiguous open PR evidence fails closed", error="ambiguous", mutate=update(prs=[pr(), pr(number=24)]))
     case("partial sync options rejected", args=[CHANGE, "--sync-pr", "23"], error="usage")
