@@ -1,0 +1,12 @@
+# Sprint Contract: Dev discovery, spec and arch-review
+**Change:** feat-dev-discovery-spec-arch
+**Derived from:** specs/stories.md
+
+## :catalog
+Evaluated at: 623e87d8bdc13842202b29d995b1f961a4f2a5f1
+Evaluator: fresh isolated evaluator, history-free head/base exports, all manual paper replays and every bundled offline suite. VERDICT: PASS. V-5 (`scripts/check-private.sh`) supplied by the coordinator: exit 0 in the git worktree at 623e87d; the evaluator also re-ran it on a fresh `git init` copy of the export (exit 0).
+
+- [x] Story 1, `/dev discovery` (D-R1 to D-R9, D-C1 to D-C3, D-P1 to D-P6): route 2 selects `playbook-discovery.md` by name only, after route 1 and before routes 3–6; `/dev team` and `/dev learn` unchanged; wording and numbered `team` re-invocations never match; unrelated journal or `MERGE_HEAD` state never blocks it; not a coordinator, no worktree; write scope first, no frontmatter; `copycheck` empty, 60 headings; the three `cross-review` lines unchanged; `arch-review` and `dev` pointers resolve to `dev`; handoff names `/dev <feat-name>` and starts nothing.
+- [x] Story 2, `/dev spec` (S-R1 to S-R9, S-W1 to S-W7, S-A1 to S-A6): name-only whole-word match after route 1 checks the named change; bare `/dev spec` asks and writes nothing; archived or in-review change reported, not recreated; worktree created or reused under Worktrees' third exception; writes only proposal, stories, design and tasks, stops at Step 5 with no commit, push, issue, PR or lifecycle; non-`bounded` or brief-less change reads `arch-review.md` in the same run; `playbook-change.md`, `playbook-bug-fix.md` and `lifecycle.md` point at `spec-writer.md`; six routes, unrenumbered.
+- [x] Story 3, structure questions (A-R1 to A-R6, A-P1 to A-P4): route 3 sends them to investigation, which reads `arch-review.md`, returns its recommendation, writes nothing and stays out of `lifecycle.md`; "restructure X" is new work; `arch-review.md` opens with write scope none, its report and callers; `scope-brief.md`'s Path table names it; `copycheck` empty, 9 headings.
+- [x] Story 4, old skills and scope (C-D1 to C-D8, L-1 to L-6, V-1 to V-8): `skills/discovery`, `skills/spec-writer`, `skills/arch-review`, `skills/dev/scripts`, `LICENSE.txt`, `license:` and `metadata.upstream` unchanged; only the planned files differ; every reference resolves; 11 skills validate; `check-descriptions.sh`, `check-refs.sh` and `bash -n` pass; all six suites pass (cross-review 111/0, eval-export 12/0, verify-change 102/0); description 831 bytes; `SKILL.md` 104 lines.
