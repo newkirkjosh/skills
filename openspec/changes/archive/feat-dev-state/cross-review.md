@@ -13,3 +13,7 @@ Status: unavailable. No convergence is claimed.
 Codex hit its usage limit, so Claude continued as author. N1, N2, N3 and the B3 variant were fixed with regressions first. A blind evaluator then found that a declared later-layer branch name did not resolve to its change (L1); that was fixed the same way. A fresh blind evaluator passed every contract item at 2a5de98 (75 mocked and 82 real-git cases).
 
 These fixes after round 2 pass 2 have no review from the other model family. Round 2's final pass was not run.
+
+## Round 3 (in progress, authorized; pass limit 15)
+
+Round 2 pass 3 (Codex at b48bb14) left S1, W1 and L2 open; all three are now fixed with regressions. Evaluators then found I1 (interrupted sync masked by a GitHub outage, fixed) and M1 (team re-invocation without change state, fixed but not yet committed). The suite passes with M1 fixed: 96 mocked and 118 real-git cases. No round-3 Codex pass has run yet.
