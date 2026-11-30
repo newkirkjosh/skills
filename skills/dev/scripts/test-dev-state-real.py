@@ -755,6 +755,78 @@ def main(script):
             for target in ("feat-example", "feat/example"):
                 f.inspect(script, [target], error="unavailable", absent="sync interrupted")
 
+    # Declared layer branch input names the change it belongs to: its sync
+    # journal and the change's worktrees are checked before any GitHub read.
+    def declared_api_layer(f, api_branch):
+        f.implementation(layers=("core", "api"), issues="core: 11\napi: 12\n",
+                         contracts=f.contract("core"))
+        f.pr()
+        if api_branch == "fresh from default, ref only":
+            # The folder is verified only on feat/example.
+            next_layer_branch(f, "feat/example-api", "main", False)
+        else:
+            # The api branch carries the folder itself.
+            next_layer_branch(f, "feat/example-api", "feat/example", True)
+
+    for outage, key in outages:
+        for api_branch in ("fresh from default, ref only", "from feat/example, worktree"):
+            for label, interrupt in (("unfinished feat-example sync journal", unfinished_journal),
+                                     ("feat/example worktree MERGE_HEAD", change_merge_in_progress)):
+                @test("Q1: " + label + " reports sync interrupted for declared layer branch "
+                      + "feat/example-api (" + api_branch + ") with " + outage + " unavailable")
+                def layer_branch_interrupted(f, key=key, api_branch=api_branch, interrupt=interrupt):
+                    declared_api_layer(f, api_branch)
+                    interrupt(f)
+                    f.state[key] = True
+                    f.inspect(script, ["feat/example-api"], error="sync interrupted")
+
+    # A stale invoking-checkout tasks.md cannot declare a layer that the
+    # change branch's own snapshot no longer declares.
+    def undeclared_api_merge(f, first):
+        if first == "worktree":
+            first_tree = f.temp / "first-worktree"
+            f.git("worktree", "add", "-q", "-b", "feat/example", str(first_tree), "main")
+            f.folder(layers=("core",), issues="core: 11\n", contracts=f.contract("core"),
+                     root=first_tree)
+            f.write("example.py", "fixture = True\n", root=first_tree)
+            f.head = f.commit("core implementation without api layer", first_tree)
+            f.tree("feat/example", first_tree)
+        else:
+            f.branch("feat/example")
+            f.folder(layers=("core",), issues="core: 11\n", contracts=f.contract("core"))
+            f.write("example.py", "fixture = True\n")
+            f.head = f.commit("core implementation without api layer")
+            f.git("checkout", "-q", "main")
+            f.state["branch"] = "main"
+        api_tree = f.temp / "api-worktree"
+        f.git("worktree", "add", "-q", "-b", "feat/example-api", str(api_tree), "main")
+        f.tree("feat/example-api", api_tree)
+        (git_dir(f, api_tree) / "MERGE_HEAD").write_text(f.base + "\n")
+
+    def stale_checkout_tasks(f):
+        f.write("openspec/changes/feat-example/tasks.md",
+                "# Tasks\n\n## :core\n- [ ] Implement\n\n## :api\n- [ ] Implement\n")
+
+    for first in ("worktree", "ref only"):
+        for target in ("feat-example", "feat/example"):
+            @test("Q2: stale checkout tasks.md declaring :api does not make feat/example-api MERGE_HEAD "
+                  + "interrupt " + target + " (feat/example " + first + "), GitHub available")
+            def stale_declaration_routes(f, first=first, target=target):
+                undeclared_api_merge(f, first)
+                expected = f.inspect(script, [target], CLASSIFY)
+                stale_checkout_tasks(f)
+                routed = f.inspect(script, [target], CLASSIFY)
+                assert routed == expected, "stale checkout declaration changed the route"
+
+            for outage, key in outages:
+                @test("Q2: stale checkout tasks.md declaring :api does not make feat/example-api MERGE_HEAD "
+                      + "interrupt " + target + " (feat/example " + first + "), " + outage + " unavailable")
+                def stale_declaration_offline(f, first=first, target=target, key=key):
+                    undeclared_api_merge(f, first)
+                    stale_checkout_tasks(f)
+                    f.state[key] = True
+                    f.inspect(script, [target], error="unavailable", absent="sync interrupted")
+
     # A team re-invocation with no recoverable change state: no verified folder,
     # no change branch or worktree, and GitHub answers with no PR for it.
     for target in ("feat-example", "feat/example"):
