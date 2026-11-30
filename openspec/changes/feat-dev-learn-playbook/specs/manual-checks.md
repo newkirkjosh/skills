@@ -103,7 +103,7 @@ diff skills/learn/references/inbox.md "$TMPDIR/learn-inbox-norm.txt"
 
 Normalization self-test, run at baseline: applying the forward repoint (`references/inbox.md` → `references/learn-inbox.md`, `` `inbox.md` `` → `` `learn-inbox.md` ``) to the old body and then `norm` gives an empty `diff` (exit 0), so the commands detect only real changes.
 
-Expected for the playbook: one added block at the top (the `**Write scope:**` paragraph with the terminal report, after the kept `# Learn` heading), and in the mode table only quoting changes forced by the rename (`"learn note"` becoming `` `/dev learn note` `` and the same for review). The Example's request line may name `/dev learn` instead of "Use learn" (how the user invokes it); "Choose the procedure in `learn` as the owner" and every other line stay. Any other changed or deleted line fails, including a rewording of a step. Expected for the inbox reference: empty, or only line 3's mode names quoted differently.
+Expected for the playbook: one added block at the top (the `**Write scope:**` paragraph with the terminal report, after the kept `# Learn` heading), and in the mode table only quoting changes forced by the rename (`"learn note"` becoming `` `/dev learn note` `` and the same for review). The Example's request line may name `/dev learn` instead of "Use learn" (how the user invokes it); The Example's owner line must point to `dev`'s `references/playbook-learn.md` (L-P11); every other line stays. Any other changed or deleted line fails, including a rewording of a step. Expected for the inbox reference: empty, or only line 3's mode names quoted differently.
 
 | ID | Check | Expected | Baseline result |
 |---|---|---|---|
