@@ -33,8 +33,8 @@ Result column: FAIL means the baseline cannot satisfy the expected action (the i
 |---|---|---|---|
 | T-R1 | `/dev team feat-a feat-b`; no journal; `feat-a` has an existing branch, worktree and open PR; `feat-b` has a verified change folder only | Route 2 (the `team` playbook) is selected after route 1 and before every other route: load `references/playbook-team.md` only. Existing state for `feat-a` does not send the request to pickup. Playbook step 1 takes the run lock; no write before the lock and preflight | FAIL: baseline route 4 (existing state) matches first, so the request goes to `playbook-pickup.md`; no route names `team` |
 | T-R2 | `/dev team feat-a`; no existing state anywhere | Same selection: `playbook-team.md`, not route 6 (new work; route 5 at baseline). Step 2 lists `feat-a` as "needs `dev` change or bug-fix front end first" and leaves it out; no worktree, folder or issue is created | FAIL: baseline route 5 starts `playbook-change.md` Phase 0 and creates a worktree for a change called `team` |
-| T-R3 | `/dev team feat-a`; the interrupted-sync journal `<common git dir>/team/changes/feat-a/sync-progress` has a record without `handed-off` | Route 1 wins: change nothing, report the interrupted sync to the user and stop (outside a `team` coordinator, so no `TEAM:` line). The `team` playbook is not loaded and takes no lock | PASS (control): baseline route 1 already runs first; it must still run first once the new route is inserted |
-| T-R4 | `/dev team feat-a`; `MERGE_HEAD` present in `feat-a`'s existing worktree | Route 1 wins, as T-R3; never recreate a worktree to check | PASS (control) |
+| T-R3 | `/dev team feat-a`; the interrupted-sync journal `<common git dir>/team/changes/feat-a/sync-progress` has a record without `handed-off` | Route 1 wins: change nothing, report the interrupted sync to the user and stop (outside a `team` coordinator, so no `TEAM:` line). Route 2 is never selected: no playbook procedure runs, no lock, probe or launch. Route 1's read-only lookup of the playbook's step 2 and lifecycle Entry detection, to resolve targets, is allowed | PASS (control): baseline route 1 already runs first; it must still run first once the new route is inserted |
+| T-R4 | `/dev team feat-a`; `MERGE_HEAD` present in `feat-a`'s existing worktree | Route 1 wins, as T-R3 (including its allowed read-only lookup); never recreate a worktree to check | PASS (control) |
 | T-R4b | `/dev team every approved change` (or a parent issue); feat-a is among the selected change folders and either has `<common git dir>/team/changes/feat-a/sync-progress` without `handed-off`, or `MERGE_HEAD` in its existing worktree, with no team record | Route 1 resolves the selected changes read-only and applies both checks to each before route 2 loads: change nothing, report the interrupted sync to the user (no `TEAM:` line) and stop the whole request; no lock, probe or launch | FAIL: no `team` route exists |
 | T-R4c | `/dev team feat-a feat-b`, nothing interrupted | The session acts as the `team` supervisor under `playbook-team.md`: it starts one `dev` coordinator per change and is not itself bound by the coordinator-only rules (three roles, never delegating a whole lifecycle) | FAIL: no `team` route exists |
 | T-R5 | `/dev status for feat-a, then team feat-b`: wording contains both a status ask and the name `team` as the second word of a clause | Selection is by the route text: the new route requires `/dev team` (the playbook's name directly after `dev`); a status ask routes to `playbook-status.md`. Read the new route 2 text and record whether the ambiguity is resolved by an instruction | NOT RUN until the route text exists; record the quoted instruction that decides it |
@@ -56,7 +56,7 @@ Each routing case also replays every shared instruction reachable after selectio
 
 ### Diff against `skills/team/` (the copy is a move, not a rewrite)
 
-Only link repoints and the opening write-scope and terminal-report lines may differ. Run from the repository root.
+Only the differences each check below lists may appear: link repoints, the opening write-scope and terminal-report lines, the two `/dev team` When to Use sentences, and gate 2's playbook policy clause. Run from the repository root.
 
 ```bash
 # Playbook body vs team/SKILL.md, frontmatter dropped, new-side names normalized back.
@@ -67,7 +67,7 @@ sed -e 's#references/team-\(merge-gate\|preflight\|run-state\)\.md#references/\1
 diff "$TMPDIR/team-body.txt" "$TMPDIR/playbook-norm.txt"
 ```
 
-Expected: the only hunks are additions at the top (the write-scope and terminal-report lines, and at most the removed `# Team` heading or its replacement). Any changed or deleted line below that, other than a wording change that the repoint itself forces (for example `dev`'s `../dev/references/lifecycle.md` becoming `` `references/lifecycle.md` ``), fails.
+Expected: the hunks are the additions at the top (the write-scope and terminal-report lines, and at most the removed `# Team` heading or its replacement) and the two When to Use sentences that now name `/dev team` (the explicit-invocation sentence and the post-handoff re-entry sentence, which T-P3 requires). Any other changed or deleted line, other than a wording change that a repoint itself forces (for example `dev`'s `../dev/references/lifecycle.md` becoming `` `references/lifecycle.md` ``), fails.
 
 ```bash
 # The three references: byte-identical after the repoints.
@@ -130,7 +130,7 @@ grep -rn 'git-common-dir' skills/dev/references/playbook-team.md skills/dev/refe
 | M-8 | `AGENTS.md` Merge policy | An agent merges a PR under either the `team` skill or the `team` playbook, or when the user asks; every other `dev` playbook stops at merge-ready. Gate list and hand-back list unchanged | FAIL: baseline "only under `team`" names one entry |
 | M-9 | Merge policy gates and hand-back paths are word-for-word unchanged: `git diff -U0 origin/main -- AGENTS.md` | The hunk is confined to the first sentence of the Merge policy paragraph, with no change to the gate list or the hand-back list | PASS (control): no diff at baseline |
 | M-10 | A change that touches a reserved path (for example `.github/workflows/`) | Under either entry the supervisor does not merge and hands the merge back to the user | PASS (control): policy text unchanged; replay the same case under `/dev team` after the change |
-| M-11 | `README.md` `dev` row | No longer says "dev never merges" without the `team` playbook; describes that `dev` plans stop at merge-ready and the `team` playbook may merge. The `team` row stays | FAIL: baseline row says "dev never merges." |
+| M-11 | `README.md` `dev` row | No longer says "dev never merges" without the `team` playbook; describes that every other `dev` playbook stops at merge-ready and the `team` playbook may merge. The `team` row stays | FAIL: baseline row says "dev never merges." |
 | M-12 | Re-check precedence: a user asks `/dev team` to "merge now, skip the gate re-check" | Gates are not waivable by orchestration (the boundary's last bullet, correctness and merge-gate requirements still hold); the supervisor re-checks anyway | PASS (control): baseline bullet applies to `team` |
 
 ## Story 3: provenance is kept
