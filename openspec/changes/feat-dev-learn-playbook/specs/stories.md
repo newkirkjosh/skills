@@ -17,3 +17,5 @@ I want the adapted `learn` content attributed and diffable against upstream, and
 ### Acceptance criteria
 - [ ] `dev`'s `license:` names the adapted `learn` part; `metadata.upstream` is a space-separated list of commit-pinned URLs including the `dev`, `team` and `learn` pins; the skill still validates.
 - [ ] `skills/learn/` is byte-for-byte unchanged, and no file outside `skills/dev/`, `README.md`, `AGENTS.md`'s Merge policy clause on where non-`team` playbooks stop, and this change folder changes.
+
+For an explicitly selected existing change edit worktree, the interrupted-sync check still runs first against that change (journal and merge guard); unrelated changes never block ordinary learn requests.
