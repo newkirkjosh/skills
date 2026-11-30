@@ -3,7 +3,7 @@
 **Derived from:** specs/stories.md
 
 ## :catalog
-Evaluated at: 942099e7b8151d0e9b214900100c02189660e56f
+Evaluated at: ded6352aec9c8ef72a7b8e44cf6d57c7b40a6d79
 Evaluator: fresh isolated Codex evaluator, history-free head/base exports, all manual paper replays and all bundled offline suites PASS. Privacy script supplied separately by coordinator (exit 0); evaluator independently scanned export patterns. VERDICT: PASS with coordinator privacy evidence.
 
 - [x] Story 1, routing (L-R1 to L-R13): route 2 selects `playbook-learn.md` only for a request starting `/dev learn`, with `note` and `review` picking their modes and anything else the default flow; `/dev team` unchanged; no route renumbered and `skills/dev/scripts` unchanged; wording ("learn from that correction", "use dev to learn …") and numbered `team` re-invocations, even quoting `/dev learn`, never match; route 1 has nothing to check for a learn request.
@@ -16,3 +16,5 @@ Evaluator: fresh isolated Codex evaluator, history-free head/base exports, all m
 
 - [x] Review fixes L-P9/L-P10: non-lifecycle playbooks stop at their own reports, and separately authorized outside-catalog edits remain permitted. Fresh paper replays PASS at the evaluated SHA.
 - [x] Fresh verification: 11 skill validators; description, refs and syntax checks; all six shell suites PASS (cross-review 111/0, export 12/0, verify-change 102/0). Coordinator reran every required local check successfully. Private inbox never accessed.
+
+- [x] L-P11: fresh isolated evaluator replays the self-correction example and selects the active dev playbook; all prior checks and six suites PASS again. L-P11 supersedes the historical copy expectation; c4c8529 aligns that expected-hunk sentence without changing shipped prompts.
