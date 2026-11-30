@@ -3,10 +3,10 @@
 **Derived from:** specs/stories.md
 
 ## :catalog
-Evaluated at: ded6352aec9c8ef72a7b8e44cf6d57c7b40a6d79
+Evaluated at: 53e2f9e96c1a088385dcef3259ccef7f5ba9955f
 Evaluator: fresh isolated Codex evaluator, history-free head/base exports, all manual paper replays and all bundled offline suites PASS. Privacy script supplied separately by coordinator (exit 0); evaluator independently scanned export patterns. VERDICT: PASS with coordinator privacy evidence.
 
-- [x] Story 1, routing (L-R1 to L-R13): route 2 selects `playbook-learn.md` only for a request starting `/dev learn`, with `note` and `review` picking their modes and anything else the default flow; `/dev team` unchanged; no route renumbered and `skills/dev/scripts` unchanged; wording ("learn from that correction", "use dev to learn …") and numbered `team` re-invocations, even quoting `/dev learn`, never match; route 1 has nothing to check for a learn request.
+- [x] Story 1, routing (L-R1 to L-R13): route 2 selects `playbook-learn.md` only for a request starting `/dev learn`, with `note` and `review` picking their modes and anything else the default flow; `/dev team` unchanged; no route renumbered and `skills/dev/scripts` unchanged; wording ("learn from that correction", "use dev to learn …") and numbered `team` re-invocations, even quoting `/dev learn`, never match; route 1 ignores unrelated state and checks both guards for explicitly selected existing change edit worktrees.
 - [x] Story 1, not a coordinator (L-C1 to L-C5): Roles exempts the `learn` playbook from coordinator duties, binding it only through the real-device-state constraint; Worktrees names its Step 4 edit worktree as an exception; note mode and record-only review create no worktree.
 - [x] Story 1, playbook text (L-P1 to L-P10): opens with its write scope and terminal report, no frontmatter, authority ends at the diff and report, inbox location refusals intact.
 - [x] Story 1, copy and links (L-D1 to L-D3, L-L1 to L-L3): the playbook matches `skills/learn/SKILL.md` except the write-scope paragraph, the mode-table invocation names and the Example's request line (plus the extraction's leading blank line); `learn-inbox.md` matches `inbox.md` after the repoint; 13 headings identical; every named file resolves in `skills/dev`.
@@ -18,3 +18,5 @@ Evaluator: fresh isolated Codex evaluator, history-free head/base exports, all m
 - [x] Fresh verification: 11 skill validators; description, refs and syntax checks; all six shell suites PASS (cross-review 111/0, export 12/0, verify-change 102/0). Coordinator reran every required local check successfully. Private inbox never accessed.
 
 - [x] L-P11: fresh isolated evaluator replays the self-correction example and selects the active dev playbook; all prior checks and six suites PASS again. L-P11 supersedes the historical copy expectation; c4c8529 aligns that expected-hunk sentence without changing shipped prompts.
+
+- [x] L-R14 fresh isolated evaluation PASS: MERGE_HEAD and unfinished selected-worktree journal each stop before route 2 without writes or TEAM line; neither guard permits learn. All 54 manual cases, 11 validators and six offline suites passed.
