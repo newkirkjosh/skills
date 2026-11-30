@@ -257,14 +257,32 @@ def inspect(args):
         allowed = {canonical, stem_branch} | {canonical + "-" + layer for layer in declared}
         return change, stem_branch, canonical, folder, contents, declared, allowed
 
+    def exact_sync_stop():
+        # Exact input markers do not depend on a default snapshot. Never
+        # borrow alias or layer associations from a failed resolution.
+        if "/" in target:
+            if not re.fullmatch(r"[a-z0-9-]+/[a-z0-9-]+", target):
+                return None
+            change, branch = target.replace("/", "-", 1), target
+        else:
+            if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)+", target):
+                return None
+            change, branch = target, target.replace("-", "/", 1)
+        try:
+            check_sync(change, {branch})
+        except EvidenceError as stop:
+            return stop
+        return None
+
     def resolved_sync_stop():
         # Interrupted sync precedes every GitHub read (routing step 1): check
         # the change this resolution names from local evidence alone. A
-        # resolution failure is reported by the full resolution instead.
+        # resolution failure permits only exact input markers; otherwise the
+        # full resolution reports its unavailable or ambiguous evidence.
         try:
             change, stem_branch, canonical, *_, allowed = resolve(target)
         except EvidenceError:
-            return None
+            return exact_sync_stop()
         try:
             # Without a default ref, ownership and artifact precedence are
             # unverifiable: layers declared by fallback sources never count.
