@@ -15,7 +15,7 @@ When I say `/dev spec <feat-name>`, I want the change folder written in the chan
 ### Acceptance criteria
 - [ ] A request starting `/dev spec` selects `references/spec-writer.md` by name only, after route 1 checks the named change for an interrupted sync.
 - [ ] It creates or reuses the change's worktree, writes the setup artifacts there (proposal, stories, design, tasks; no `issues.md` or `sprint-contract.md`), and stops at the verified path: no commit, push, issue, PR or lifecycle phase.
-- [ ] A change that isn't `bounded` (or has no Scope Brief to say so) gets its `design.md` from `arch-review.md` in the same run.
+- [ ] A `design.md` that `/dev spec` writes for a change that isn't `bounded` (or has no Scope Brief) comes from `arch-review.md` in the same run; an existing one is preserved and approved on pickup.
 - [ ] `playbook-change.md` and `playbook-bug-fix.md` load `spec-writer.md` (not the `spec-writer` skill), and `lifecycle.md`'s contract template and change-name rule point at it.
 
 ## Story 3: structure questions go to investigation with `arch-review.md`
