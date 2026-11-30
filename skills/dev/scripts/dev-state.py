@@ -65,28 +65,9 @@ def inspect(args):
                                                       "--verify", "MERGE_HEAD", optional=True).returncode == 0):
                 raise EvidenceError("sync interrupted: merge in progress")
 
-    # Routing step 1 precedes every GitHub read: for change or branch input,
-    # check the target-derived change's exact branches and the layers its
-    # locally readable tasks.md declares. The full check follows resolution.
-    early = (target.replace("/", "-", 1), target) if "/" in target else (target, target.replace("-", "/", 1))
-    if not explicit_pr and re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)+", early[0]):
-        early_allowed = {early[0].replace("-", "/", 1), early[1]}
-        early_tasks = []
-        for name in ("openspec/changes/", "openspec/changes/archive/"):
-            name += early[0] + "/tasks.md"
-            for directory in [root] + [Path(t["worktree"]["path"]) for t in trees if t.get("branch") in early_allowed]:
-                if (directory / name).is_file():
-                    early_tasks.append((directory / name).read_text())
-            for branch in early_allowed & set(branches):
-                shown = git("show", f"refs/heads/{branch}:{name}", optional=True)
-                if shown.returncode == 0:
-                    early_tasks.append(shown.stdout)
-        early_allowed |= {early[0].replace("-", "/", 1) + "-" + layer for text in early_tasks
-                          for layer in re.findall(r"^##\s+:([a-z0-9-]+)\s*$", text, re.M)}
-        check_sync(early[0], early_allowed)
-    repo = read_json("gh", "repo", "view", "--json", "nameWithOwner,defaultBranchRef")
-    default = repo["defaultBranchRef"]["name"]
-    base = "origin/" + default
+    # Until GitHub evidence is allowed, resolution reads local branches and
+    # worktrees only, plus the default ref once the repository view names it.
+    offline, base, repo, target_pr = True, None, None, None
 
     def check_pr_repository(pr):
         match = re.fullmatch(r"https://github\.com/([^/]+/[^/]+)/pull/\d+", pr["url"])
@@ -100,13 +81,6 @@ def inspect(args):
                 or (identity and identity.lower() != repo["nameWithOwner"].lower())):
             raise EvidenceError("PR repository does not match the inspected repository")
 
-    if target.startswith("https://") and explicit_pr:
-        if target.split("/pull/")[0].removeprefix("https://github.com/").lower() != repo["nameWithOwner"].lower():
-            raise EvidenceError("PR URL repository does not match the inspected repository")
-    target_pr = read_json("gh", "pr", "view", target, "--json", PR_FIELDS) if explicit_pr else None
-    if target_pr:
-        check_pr_repository(target_pr)
-        target = target_pr["headRefName"]
     pr_lists = {}
 
     def branch_prs(branch):
@@ -132,6 +106,8 @@ def inspect(args):
         # existing remote-tracking ref, but only when it matches that PR head.
         if branch in branches:
             return "refs/heads/" + branch
+        if offline:
+            return None
         if branch not in remote_heads:
             open_prs = {p["number"]: p for p in branch_prs(branch) if p["state"] == "OPEN"}
             if target_pr and target_pr["state"] == "OPEN" and target_pr["headRefName"] == branch:
@@ -148,17 +124,6 @@ def inspect(args):
             remote_heads[branch] = ref
         return remote_heads[branch]
 
-    if "/" in target:
-        if not re.fullmatch(r"[a-z0-9-]+/[a-z0-9-]+", target):
-            raise EvidenceError("unsupported branch name")
-        stem_branch = target
-        change = target.replace("/", "-", 1)
-    else:
-        if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)+", target):
-            raise EvidenceError("invalid change name")
-        change = target
-        stem_branch = target.replace("-", "/", 1)
-
     # A folder is associated with a branch by an exact name, a declared layer,
     # or verified legacy artifacts on that branch itself. Prefixes alone are
     # insufficient: feat/example-extra may be an entirely separate change.
@@ -166,6 +131,8 @@ def inspect(args):
 
     def load_folder(name, sources):
         for directory, ref in sources:
+            if directory is None and ref is None:
+                continue  # The default ref before the repository view names it.
             for prefix in ("openspec/changes/", "openspec/changes/archive/"):
                 candidate = prefix + name
                 loaded = {}
@@ -187,7 +154,7 @@ def inspect(args):
 
     def owns_legacy_folder(name, branch):
         candidate, artifacts = load_folder(name, branch_sources(branch))
-        if not candidate:
+        if not candidate or base is None:
             return False
         # Compare with what this branch inherited, not today's default tip:
         # default-only archive edits must not confer ownership, and a squash
@@ -206,75 +173,116 @@ def inspect(args):
                 return True
         return False
 
-    names = set()
-    directories = {root} | {Path(t["worktree"]["path"]) for t in trees}
-    for directory in directories:
-        path = directory / "openspec/changes"
-        if path.is_dir():
-            names.update(p.name for p in path.iterdir() if p.is_dir() and p.name != "archive")
-            if (path / "archive").is_dir():
-                names.update(p.name for p in (path / "archive").iterdir() if p.is_dir())
-    # Discover archived folders on the existing default ref; never fetch.
-    remote_paths = git("ls-tree", "-r", "--name-only", base, "--", "openspec/changes").stdout.splitlines()
-    for path in remote_paths:
-        match = re.match(r"openspec/changes/(?:archive/)?([^/]+)/", path)
-        if match:
-            names.add(match[1])
-    # Include branch snapshots when the worktree and default archive are absent:
-    # the requested branch, and any local first-layer branch its suffix implies.
-    snapshot_refs = [head_ref(stem_branch)] if "/" in target and head_ref(stem_branch) else []
-    if "/" in target:
-        snapshot_refs += ["refs/heads/" + target[:i] for i, c in enumerate(target)
-                          if c == "-" and "/" in target[:i] and target[:i] in branches]
-    for snapshot in snapshot_refs:
-        for path in git("ls-tree", "-r", "--name-only", snapshot, "--", "openspec/changes", optional=True).stdout.splitlines():
+
+    def resolve(target):
+        if "/" in target:
+            if not re.fullmatch(r"[a-z0-9-]+/[a-z0-9-]+", target):
+                raise EvidenceError("unsupported branch name")
+            stem_branch = target
+            change = target.replace("/", "-", 1)
+        else:
+            if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)+", target):
+                raise EvidenceError("invalid change name")
+            change = target
+            stem_branch = target.replace("-", "/", 1)
+
+        names = set()
+        directories = {root} | {Path(t["worktree"]["path"]) for t in trees}
+        for directory in directories:
+            path = directory / "openspec/changes"
+            if path.is_dir():
+                names.update(p.name for p in path.iterdir() if p.is_dir() and p.name != "archive")
+                if (path / "archive").is_dir():
+                    names.update(p.name for p in (path / "archive").iterdir() if p.is_dir())
+        # Discover archived folders on the existing default ref; never fetch.
+        remote_paths = git("ls-tree", "-r", "--name-only", base, "--", "openspec/changes").stdout.splitlines() if base else []
+        for path in remote_paths:
             match = re.match(r"openspec/changes/(?:archive/)?([^/]+)/", path)
             if match:
                 names.add(match[1])
-    if "/" in target and not load_folder(change, branch_sources(stem_branch))[0]:
-        matching = []
-        for name in names:
-            canonical_name = name.replace("-", "/", 1)
-            verified, artifacts = load_folder(name, branch_sources(stem_branch))
-            on_branch = bool(verified)
-            if not verified and target.startswith(canonical_name + "-"):
-                # A declared layer branch may lack the folder (absent, or fresh
-                # from the default branch): verify the declaration on the
-                # first-layer branch, then the default ref. Never for ownership.
-                verified, artifacts = load_folder(name, branch_sources(canonical_name) + [(None, base)])
-            if not verified:
+        # Include branch snapshots when the worktree and default archive are absent:
+        # the requested branch, and any local first-layer branch its suffix implies.
+        snapshot_refs = [head_ref(stem_branch)] if "/" in target and head_ref(stem_branch) else []
+        if "/" in target:
+            snapshot_refs += ["refs/heads/" + target[:i] for i, c in enumerate(target)
+                              if c == "-" and "/" in target[:i] and target[:i] in branches]
+        for snapshot in snapshot_refs:
+            for path in git("ls-tree", "-r", "--name-only", snapshot, "--", "openspec/changes", optional=True).stdout.splitlines():
+                match = re.match(r"openspec/changes/(?:archive/)?([^/]+)/", path)
+                if match:
+                    names.add(match[1])
+        if "/" in target and not load_folder(change, branch_sources(stem_branch))[0]:
+            matching = []
+            for name in names:
+                canonical_name = name.replace("-", "/", 1)
+                verified, artifacts = load_folder(name, branch_sources(stem_branch))
+                on_branch = bool(verified)
+                if not verified and target.startswith(canonical_name + "-"):
+                    # A declared layer branch may lack the folder (absent, or fresh
+                    # from the default branch): verify the declaration on the
+                    # first-layer branch, then the default ref. Never for ownership.
+                    verified, artifacts = load_folder(name, branch_sources(canonical_name) + [(None, base)])
+                if not verified:
+                    continue
+                declared = re.findall(r"^##\s+:([a-z0-9-]+)\s*$", artifacts["tasks.md"] or "", re.M)
+                if (target in {canonical_name + "-" + layer for layer in declared}
+                        or (on_branch and name.partition("-")[2] == target.partition("/")[2]
+                            and owns_legacy_folder(name, stem_branch))):
+                    matching.append(name)
+            if len(matching) > 1:
+                raise EvidenceError("ambiguous change folder")
+            if matching:
+                change = matching[0]
+        canonical = change.replace("-", "/", 1)
+        # Folder input can resolve a legacy fix branch only when that branch really
+        # contains this verified folder, rather than borrowing it from the caller.
+        if "/" not in target and not head_ref(canonical):
+            legacy = [b for b in branches if b.partition("/")[2] == change.partition("-")[2]
+                      and owns_legacy_folder(change, b)]
+            if len(legacy) > 1:
+                raise EvidenceError("ambiguous change branch")
+            if legacy:
+                stem_branch = legacy[0]
+        initial_sources = branch_sources(stem_branch)
+        for branch in branches:
+            if branch == stem_branch or not branch.startswith(canonical + "-"):
                 continue
-            declared = re.findall(r"^##\s+:([a-z0-9-]+)\s*$", artifacts["tasks.md"] or "", re.M)
-            if (target in {canonical_name + "-" + layer for layer in declared}
-                    or (on_branch and name.partition("-")[2] == target.partition("/")[2]
-                        and owns_legacy_folder(name, stem_branch))):
-                matching.append(name)
-        if len(matching) > 1:
-            raise EvidenceError("ambiguous change folder")
-        if matching:
-            change = matching[0]
-    canonical = change.replace("-", "/", 1)
-    # Folder input can resolve a legacy fix branch only when that branch really
-    # contains this verified folder, rather than borrowing it from the caller.
-    if "/" not in target and not head_ref(canonical):
-        legacy = [b for b in branches if b.partition("/")[2] == change.partition("-")[2]
-                  and owns_legacy_folder(change, b)]
-        if len(legacy) > 1:
-            raise EvidenceError("ambiguous change branch")
-        if legacy:
-            stem_branch = legacy[0]
-    initial_sources = branch_sources(stem_branch)
-    for branch in branches:
-        if branch == stem_branch or not branch.startswith(canonical + "-"):
-            continue
-        verified, artifacts = load_folder(change, branch_sources(branch))
-        declared = re.findall(r"^##\s+:([a-z0-9-]+)\s*$", artifacts.get("tasks.md") or "", re.M)
-        if verified and branch in {canonical + "-" + layer for layer in declared}:
-            initial_sources.extend(branch_sources(branch))
-    initial_sources += [(root, None), (None, base)]
-    folder, contents = load_folder(change, initial_sources)
-    declared = re.findall(r"^##\s+:([a-z0-9-]+)\s*$", contents.get("tasks.md") or "", re.M)
-    allowed = {canonical, stem_branch} | {canonical + "-" + layer for layer in declared}
+            verified, artifacts = load_folder(change, branch_sources(branch))
+            declared = re.findall(r"^##\s+:([a-z0-9-]+)\s*$", artifacts.get("tasks.md") or "", re.M)
+            if verified and branch in {canonical + "-" + layer for layer in declared}:
+                initial_sources.extend(branch_sources(branch))
+        initial_sources += [(root, None), (None, base)]
+        folder, contents = load_folder(change, initial_sources)
+        declared = re.findall(r"^##\s+:([a-z0-9-]+)\s*$", contents.get("tasks.md") or "", re.M)
+        allowed = {canonical, stem_branch} | {canonical + "-" + layer for layer in declared}
+        return change, stem_branch, canonical, folder, contents, declared, allowed
+
+    def check_resolved_sync():
+        # Interrupted sync precedes every GitHub read (routing step 1): check
+        # the change this resolution names from local evidence alone. A
+        # resolution failure is reported by the full resolution instead.
+        try:
+            resolved = resolve(target)
+        except EvidenceError:
+            return
+        check_sync(resolved[0], resolved[-1])
+
+    if not explicit_pr:
+        check_resolved_sync()
+    repo = read_json("gh", "repo", "view", "--json", "nameWithOwner,defaultBranchRef")
+    default = repo["defaultBranchRef"]["name"]
+    base = "origin/" + default
+    if not explicit_pr:
+        check_resolved_sync()
+    offline = False
+    if target.startswith("https://") and explicit_pr:
+        if target.split("/pull/")[0].removeprefix("https://github.com/").lower() != repo["nameWithOwner"].lower():
+            raise EvidenceError("PR URL repository does not match the inspected repository")
+    target_pr = read_json("gh", "pr", "view", target, "--json", PR_FIELDS) if explicit_pr else None
+    if target_pr:
+        check_pr_repository(target_pr)
+        target = target_pr["headRefName"]
+    change, stem_branch, canonical, folder, contents, declared, allowed = resolve(target)
     relevant = sorted(b for b in allowed if head_ref(b))
     relevant_trees = [t for t in trees if t.get("branch") in allowed]
 
