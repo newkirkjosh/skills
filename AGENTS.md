@@ -63,7 +63,7 @@ A skill may run only when the user names or invokes it (`/dev`, "use the linear 
 
 **A workflow ends at its handoff.** Its rules apply to the request that invoked it and stop at its documented handoff (a merge-ready report, a stop for the user). A later standalone request (a status query, a branch sync, a PR tweak) is handled directly unless the user invokes the workflow again. Say so in the workflow skill itself, since this file isn't loaded at runtime.
 
-Internal delegation stays valid: `dev` calling `spec-writer` or `linear` is part of its active run, and doesn't authorize those skills to load themselves for unrelated requests.
+Internal delegation stays valid: `dev` calling `linear` or `verify-change` is part of its active run, and doesn't authorize those skills to load themselves for unrelated requests.
 
 ## Host portability
 
