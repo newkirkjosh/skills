@@ -17,7 +17,7 @@ The candidate head is the commit you intend to merge. Everything that can still 
 5. Open or update the PR. Hosted reviewers (CodeRabbit and the like) start on the push.
 6. When they report, settle every finding in one round using the pull-request reference in `github`. A fix push makes a new candidate head: go back to step 5 for the delta and what it affects (§ Evidence is SHA-scoped).
 7. Once hosted review has nothing blocking, wait for CI on the current candidate head.
-8. Check the merge gates against that same SHA, then hand off merge-ready. No other `dev` playbook merges: the user does, or asks for it, or `team` (the skill or the playbook) merges after its own check, always with `--match-head-commit <sha>`.
+8. Check the merge gates against that same SHA, then hand off merge-ready. No other `dev` playbook merges: the user does, or asks for it, always with `--match-head-commit <sha>`, or `team` (the skill or the playbook) merges after its own check through its merge gate's SHA-guarded REST call (`sha=<sha>`), never `gh pr merge`.
 
 **Every push after step 4 re-enters at step 5**, whatever produced it: a review fix, a CI fix, a forgotten doc. Jumping from a CI fix straight to another CI wait ships a commit no reviewer has read.
 

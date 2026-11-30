@@ -41,6 +41,6 @@ Never close the `parent:` or `epic:` line in `issues.md`. Stopping at `merge-rea
 
 - **Headless runs wait in the foreground.** When nothing can wake you mid-run (`claude -p`, `codex exec`, a scheduled job), a backgrounded waiter's result never arrives: follow the headless rules in `host-adapters.md` when waiting for checks, and never end the turn while one is outstanding.
 - Each extra push to a branch with `cancel-in-progress` CI throws away the running pipeline. Pushing a "quick fix" while CI runs has cost whole slow runs; local checks first, then one push.
-- A green run on an earlier commit says nothing about the head. Re-check right before handing off; whoever merges uses `--match-head-commit`, which fails if a push slipped in.
+- A green run on an earlier commit says nothing about the head. Re-check right before handing off; whoever merges guards that head (`--match-head-commit`, or the `sha` of `team`'s REST merge), which fails if a push slipped in.
 - Merge commits and rebase merges are never used; squash only.
 - When the branch lives in a worktree, `--delete-branch` can't delete the local branch. Phase 6 cleans up with `wt remove <branch>` from the main checkout; never force-delete it.
