@@ -5,6 +5,7 @@
 ## :catalog
 Evaluated at: b1f6051cd1a0bd3c35044e1b781843e6dab14375
 Evaluator: fresh isolated Claude (`medium` tier) evaluator, history-free head/base exports, paper replays of `specs/manual-checks.md` plus the repository check scripts and a replay of the supervisor through playbook steps 1–6 against every shared rule in `SKILL.md`. VERDICT: PASS at b1f6051 (V-9 coordinator-supplied). Earlier fresh evaluators, one after each Codex fix batch (5ee1d3f, 4d79d3e, 83d34c8, 6f374c3, 36edcab, 74cf6bd, 39ccbe9, fa55d02, a6967a1), each passed every item they ran with V-9 left to the coordinator.
+Cross-review: codex, 11 passes, converged at 81c17dd
 
 - [x] Story 1, routing (T-R1 to T-R10): route 2 selects `playbook-team.md` only for a request starting `/dev team`, after the interrupted-sync check and before every other route; parallel or batch wording and numbered `team` re-invocations never match; status asks and cited route numbers unchanged.
 - [x] Story 1, copy (T-D1 to T-D5, T-P1 to T-P3): the playbook and three references match `skills/team/` except the opening write-scope line, two `/dev team` wording swaps, the stated link repoints and gate 2's playbook policy clause; headings identical; no frontmatter; authority ends at the handoff.
