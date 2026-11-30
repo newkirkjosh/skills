@@ -262,17 +262,23 @@ def inspect(args):
         # the change this resolution names from local evidence alone. A
         # resolution failure is reported by the full resolution instead.
         try:
-            resolved = resolve(target)
+            change, stem_branch, canonical, *_, allowed = resolve(target)
         except EvidenceError:
             return
-        check_sync(resolved[0], resolved[-1])
+        # Without a default ref, ownership and artifact precedence are
+        # unverifiable: layers declared by fallback sources never count.
+        check_sync(change, allowed if base else {canonical, stem_branch})
 
+    # origin/HEAD, read locally, stands in for the default until GitHub names it.
+    local_head = git("symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD", optional=True).stdout.strip()
+    base = local_head if local_head.startswith("origin/") and git(
+        "rev-parse", "--verify", "-q", local_head + "^{commit}", optional=True).returncode == 0 else None
     if not explicit_pr:
         check_resolved_sync()
     repo = read_json("gh", "repo", "view", "--json", "nameWithOwner,defaultBranchRef")
     default = repo["defaultBranchRef"]["name"]
-    base = "origin/" + default
-    if not explicit_pr:
+    guessed, base = base, "origin/" + default
+    if not explicit_pr and guessed != base:
         check_resolved_sync()
     offline = False
     if target.startswith("https://") and explicit_pr:
