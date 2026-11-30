@@ -257,7 +257,7 @@ def inspect(args):
         allowed = {canonical, stem_branch} | {canonical + "-" + layer for layer in declared}
         return change, stem_branch, canonical, folder, contents, declared, allowed
 
-    def exact_sync_stop():
+    def exact_sync_stop(target):
         # Exact input markers do not depend on a default snapshot. Never
         # borrow alias or layer associations from a failed resolution.
         if "/" in target:
@@ -282,7 +282,7 @@ def inspect(args):
         try:
             change, stem_branch, canonical, *_, allowed = resolve(target)
         except EvidenceError:
-            return exact_sync_stop()
+            return exact_sync_stop(target)
         try:
             # Without a default ref, ownership and artifact precedence are
             # unverifiable: layers declared by fallback sources never count.
@@ -317,7 +317,14 @@ def inspect(args):
     if target_pr:
         check_pr_repository(target_pr)
         target = target_pr["headRefName"]
-    change, stem_branch, canonical, folder, contents, declared, allowed = resolve(target)
+    try:
+        change, stem_branch, canonical, folder, contents, declared, allowed = resolve(target)
+    except EvidenceError:
+        # The verified PR head is an exact identity: its markers still stop.
+        stop = exact_sync_stop(target) if target_pr else None
+        if stop:
+            raise stop from None
+        raise
     relevant = sorted(b for b in allowed if head_ref(b))
     relevant_trees = [t for t in trees if t.get("branch") in allowed]
 
