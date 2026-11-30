@@ -139,8 +139,8 @@ Each routing case also replays every shared instruction reachable after selectio
 | ID | Input and state | Expected action and writes | Baseline result |
 |---|---|---|---|
 | S-A1 | `/dev spec feat-example`, no `scope-brief.md` in the folder | `design.md` comes from `references/arch-review.md` in the same run, written verbatim; no other skill is loaded | FAIL: file absent |
-| S-A2 | `/dev spec feat-a`; existing `scope-brief.md` with `**Path:** architectural` | Same as S-A1 | FAIL: file absent |
-| S-A3 | `/dev spec feat-a`; existing `scope-brief.md` with `**Path:** bounded` | Short design note (trade-off table, choice, sacrifice); `arch-review.md` not read | FAIL: file absent |
+| S-A2 | `/dev spec feat-a`; existing `scope-brief.md` with `**Path:** architectural` | A `dev` run's folder (its brief is saved only after design approval): reports the folder path and stops, writing nothing, and points at `/dev feat-a`; no `design.md` is written and `arch-review.md` is not read | FAIL: file absent |
+| S-A3 | `/dev spec feat-a`; existing `scope-brief.md` with `**Path:** bounded` | Same as S-A2: reports and stops, writing nothing; `/dev spec` never reads a brief's Path | FAIL: file absent |
 | S-A4 | `/dev add offline sync` classified `architectural` (route 6, `playbook-change.md` step 2) | Reads `references/spec-writer.md`, passing the brief; the design comes from `references/arch-review.md`; the user approves it before Phase 1. No `spec-writer` or `arch-review` skill is invoked | FAIL: baseline step 2 says "invoke the `spec-writer` skill … a full `arch-review`" |
 | S-A5 | `/dev the save button does nothing on feat-a's form` (bounded bug, route 6, `playbook-bug-fix.md` step 4) | Uses `references/spec-writer.md`'s artifact formats; no architectural front end | FAIL: baseline "Use the spec-writer skill's artifact formats" |
 | S-A6 | `lifecycle.md` Phase 3 step 3 and the change-name rule | Contract template "in `references/spec-writer.md`" (or `spec-writer.md`) and "see `spec-writer.md`"; both files resolve in `skills/dev/references/` | FAIL: baseline lines 62 and 99 name the skill |
