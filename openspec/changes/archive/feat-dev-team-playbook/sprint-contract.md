@@ -1,0 +1,16 @@
+# Sprint Contract: Dev team playbook
+**Change:** feat-dev-team-playbook
+**Derived from:** specs/stories.md
+
+## :catalog
+Evaluated at: b1f6051cd1a0bd3c35044e1b781843e6dab14375
+Evaluator: fresh isolated Claude (`medium` tier) evaluator, history-free head/base exports, paper replays of `specs/manual-checks.md` plus the repository check scripts and a replay of the supervisor through playbook steps 1–6 against every shared rule in `SKILL.md`. VERDICT: PASS at b1f6051 (V-9 coordinator-supplied). Earlier fresh evaluators, one after each Codex fix batch (5ee1d3f, 4d79d3e, 83d34c8, 6f374c3, 36edcab, 74cf6bd, 39ccbe9, fa55d02, a6967a1), each passed every item they ran with V-9 left to the coordinator.
+Cross-review: codex, 11 passes, converged at 81c17dd
+
+- [x] Story 1, routing (T-R1 to T-R10): route 2 selects `playbook-team.md` only for a request starting `/dev team`, after the interrupted-sync check and before every other route; parallel or batch wording and numbered `team` re-invocations never match; status asks and cited route numbers unchanged.
+- [x] Story 1, copy (T-D1 to T-D5, T-P1 to T-P3): the playbook and three references match `skills/team/` except the opening write-scope line, two `/dev team` wording swaps, the stated link repoints and gate 2's playbook policy clause; headings identical; no frontmatter; authority ends at the handoff.
+- [x] Story 1, batch interrupted sync and supervisor role (T-R3, T-R4, T-R4b, T-R4c, T-R4d): route 1 resolves every change a `/dev team` request selects (named or indirect) read-only, reading only the playbook's scope step and lifecycle Entry detection for it, and applies both checks (the sync journal, and MERGE_HEAD in every existing layer worktree) before route 2 loads; under the playbook the session is the supervisor, and the coordinator-only rules bind its workers; the coordinator-only rules bind neither the supervisor nor its preflight probes, and the probe's scratch worktree is the one exception to the lifecycle-only worktree rule.
+- [x] Story 1, links and run state (T-L1 to T-L5): every named file resolves in `skills/dev`; no `../` or `skills/team` path; run state still `<common git dir>/team/`.
+- [x] Story 2 (M-1 to M-12, M-2b, T-D6, T-D7): invocation boundary and Merge policy name both `team` entries as starters and mergers; the playbook's merge gate counts only a policy that names the playbook (M-2b), and a merge-ready report answers for each entry separately (M-6); every other playbook stops at merge-ready; Merge policy gates and hand-back paths unchanged; `skills/team/` unchanged (`diff -r` exit 0); nothing outside the allowed set changed.
+- [x] Story 3 (V-1 to V-8, V-10, V-11): license line names the team part; `metadata.upstream` holds the `dev` and `team` URLs pinned at `4b1010d`; `LICENSE.txt` identical and unchanged; `agentskills validate`, `check-descriptions.sh`, `check-refs.sh`, `bash -n` and all six script test suites pass; `SKILL.md` 98 lines.
+- [x] V-9, private terms: supplied by the coordinator, not the evaluator: `scripts/check-private.sh` in the git worktree at 5ee1d3f, 4d79d3e, 83d34c8, 6f374c3, 36edcab, 39ccbe9 and fa55d02 printed nothing and exited 0 (also at b1f6051); CI re-runs it on the PR.
