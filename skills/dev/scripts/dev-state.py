@@ -292,6 +292,9 @@ def inspect(args):
     ordered = [stem_branch] + [b for b in relevant if b != stem_branch]
     sources = [source for branch in ordered for source in branch_sources(branch)]
     folder, contents = load_folder(change, sources + [(root, None), (None, base)])
+    # A team re-invocation with no folder, change branch, worktree or PR has
+    # nothing to recover (playbook-pickup.md); it never starts new work.
+    stateless = not (folder or relevant or relevant_trees or prs)
 
     def resolve_playbook():
         if not folder:
@@ -397,6 +400,8 @@ def inspect(args):
                 raise EvidenceError("unavailable consistent layer selection")
 
     if args.reevaluate_head:
+        if stateless:
+            raise EvidenceError("missing change state")
         branch = stem_branch
         if "/" not in target and contents.get("issues.md") is not None:
             _, _, _, selected_branch, _ = selected_evidence()
@@ -408,7 +413,13 @@ def inspect(args):
             raise EvidenceError("head mismatch")
         return done("Phase 3: Evaluation (fresh evaluator)")
     if args.sync_pr:
-        pr = read_json("gh", "pr", "view", args.sync_pr, "--json", PR_FIELDS)
+        try:
+            pr = read_json("gh", "pr", "view", args.sync_pr, "--json", PR_FIELDS)
+        except EvidenceError as exc:
+            # gh's not-found answers, unlike an outage, mean there is no PR.
+            if stateless and re.search(r"no pull requests found|Could not resolve to a PullRequest", str(exc)):
+                raise EvidenceError("missing change state") from exc
+            raise
         check_pr_repository(pr)
         branch = pr["headRefName"]
         # A requested sync checks the local branch head only (lifecycle.md).
