@@ -101,6 +101,22 @@ class Fixture:
         self.state["prs"].append(value)
 
     def inspect(self, script, args, step=None, playbook="change", error=None, cwd=None, absent=None):
+        result = self.outcome(script, args, cwd)
+        output = result.stdout + result.stderr
+        if error:
+            assert result.returncode != 0 and error in output.lower(), (
+                "expected rejection containing " + repr(error) + "; got " + output.strip())
+            assert "Step:" not in result.stdout, "fabricated step on rejected evidence"
+            assert not absent or absent not in output.lower(), (
+                "unexpected diagnostic " + repr(absent) + "; got " + output.strip())
+        else:
+            assert result.returncode == 0, "unexpected failure: " + output.strip()
+            assert "Playbook: " + playbook in result.stdout.splitlines(), output.strip()
+            assert "Step: " + step in result.stdout.splitlines(), output.strip()
+        return result.stdout
+
+    def outcome(self, script, args, cwd=None):
+        # Runs the script read-only and returns the completed process unjudged.
         fixture = self.temp / "fixture.json"
         self.state["worktrees"] = self.trees
         fixture.write_text(json.dumps(self.state))
@@ -115,18 +131,7 @@ class Fixture:
         after = SNAPSHOT(self.root), [SNAPSHOT(Path(t["worktree"]["path"])) for t in self.trees if "worktree" in t]
         assert before == after, "repository, refs, index or worktree changed"
         assert not violations.exists(), "unsupported/mutating command: " + violations.read_text()
-        output = result.stdout + result.stderr
-        if error:
-            assert result.returncode != 0 and error in output.lower(), (
-                "expected rejection containing " + repr(error) + "; got " + output.strip())
-            assert "Step:" not in result.stdout, "fabricated step on rejected evidence"
-            assert not absent or absent not in output.lower(), (
-                "unexpected diagnostic " + repr(absent) + "; got " + output.strip())
-        else:
-            assert result.returncode == 0, "unexpected failure: " + output.strip()
-            assert "Playbook: " + playbook in result.stdout.splitlines(), output.strip()
-            assert "Step: " + step in result.stdout.splitlines(), output.strip()
-        return result.stdout
+        return result
 
 
 def main(script):
@@ -896,6 +901,49 @@ def main(script):
             stale_checkout_legacy_folder(f)
             f.state["repo_unavailable"] = True
             f.inspect(script, ["feat-example"], error="unavailable", absent="sync interrupted")
+
+    # A stale local origin/HEAD is only provisional: when GitHub names a
+    # different default, the GitHub-free pre-check must not decide the result.
+    def stale_origin_head_declaring_api(f, api_worktree):
+        f.git("checkout", "-q", "-b", "old-default")
+        f.folder(layers=("core", "api"), issues="core: 11\napi: 12\n", contracts=f.contract("core"))
+        old = f.commit("old default declaring the api layer")
+        f.git("checkout", "-q", "main")
+        f.git("branch", "-q", "-D", "old-default")
+        f.git("update-ref", "refs/remotes/origin/old", old)
+        f.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/old")
+        if api_worktree:
+            api_tree = f.temp / "api-worktree"
+            f.git("worktree", "add", "-q", "-b", "feat/example-api", str(api_tree), "main")
+            f.tree("feat/example-api", api_tree)
+        else:
+            f.git("branch", "-q", "feat/example-api", "main")
+        f.head = f.base
+
+    for api_worktree in (True, False):
+        api_label = "worktree" if api_worktree else "ref only"
+
+        @test("S3: stale local origin/HEAD (origin/old) declaring :api does not make feat-example's journal "
+              + "interrupt feat/example-api (" + api_label + ") when GitHub names main")
+        def stale_origin_head_routes(f, api_worktree=api_worktree):
+            stale_origin_head_declaring_api(f, api_worktree)
+            control = f.outcome(script, ["feat/example-api"])
+            unfinished_journal(f)
+            result = f.outcome(script, ["feat/example-api"])
+            output = result.stdout + result.stderr
+            assert "sync interrupted" not in output.lower(), (
+                "provisional origin/HEAD decided the result; got " + output.strip())
+            assert (result.returncode, result.stdout) == (control.returncode, control.stdout), (
+                "journal changed the authoritative result; control " + repr(control.stdout + control.stderr)
+                + ", got " + repr(output))
+
+        @test("S3: stale local origin/HEAD (origin/old) declaring :api lets feat-example's journal interrupt "
+              + "feat/example-api (" + api_label + ") with gh repo view unavailable")
+        def stale_origin_head_offline(f, api_worktree=api_worktree):
+            stale_origin_head_declaring_api(f, api_worktree)
+            unfinished_journal(f)
+            f.state["repo_unavailable"] = True
+            f.inspect(script, ["feat/example-api"], error="sync interrupted")
 
     # A team re-invocation with no recoverable change state: no verified folder,
     # no change branch or worktree, and GitHub answers with no PR for it.
