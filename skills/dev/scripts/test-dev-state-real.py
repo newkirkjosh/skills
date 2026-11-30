@@ -827,6 +827,76 @@ def main(script):
                     f.state[key] = True
                     f.inspect(script, [target], error="unavailable", absent="sync interrupted")
 
+    # A legacy fix branch that verifiably owns feat-example names that change
+    # before any GitHub read: the local origin/HEAD supplies the default ref
+    # its ownership is checked against when the repository view is down.
+    def legacy_fix_owner(f):
+        fix_tree = f.temp / "fix-worktree"
+        f.git("worktree", "add", "-q", "-b", "fix/example", str(fix_tree), "main")
+        f.folder(playbook=None, layers=("core",), issues="core: 11\n",
+                 contracts=f.contract("core"), root=fix_tree)
+        f.write("example.py", "fixture = True\n", root=fix_tree)
+        f.head = f.commit("legacy fix implementation", fix_tree)
+        f.tree("fix/example", fix_tree)
+        return fix_tree
+
+    def local_origin_head(f):
+        f.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+
+    def legacy_journal(f, fix_tree):
+        unfinished_journal(f)
+
+    def legacy_merge_in_progress(f, fix_tree):
+        (git_dir(f, fix_tree) / "MERGE_HEAD").write_text(f.base + "\n")
+
+    for label, interrupt in (("unfinished feat-example sync journal", legacy_journal),
+                             ("fix/example worktree MERGE_HEAD", legacy_merge_in_progress)):
+        @test("T1: " + label + " reports sync interrupted for legacy fix/example owning feat-example, "
+              + "fix/example and feat-example input, local origin/HEAD, gh repo view unavailable")
+        def legacy_owner_interrupted(f, interrupt=interrupt):
+            fix_tree = legacy_fix_owner(f)
+            local_origin_head(f)
+            interrupt(f, fix_tree)
+            f.state["repo_unavailable"] = True
+            for target in ("fix/example", "feat-example"):
+                f.inspect(script, [target], error="sync interrupted")
+
+    # A stale invoking-checkout copy of the legacy-owned folder cannot declare
+    # a layer the owning fix branch no longer declares, online or offline.
+    def legacy_owner_with_unrelated_api_merge(f, origin_head):
+        legacy_fix_owner(f)
+        api_tree = f.temp / "api-worktree"
+        f.git("worktree", "add", "-q", "-b", "feat/example-api", str(api_tree), "main")
+        f.tree("feat/example-api", api_tree)
+        (git_dir(f, api_tree) / "MERGE_HEAD").write_text(f.base + "\n")
+        if origin_head:
+            local_origin_head(f)
+
+    def stale_checkout_legacy_folder(f):
+        # Uncommitted in the invoking main checkout; verifiable as a folder.
+        f.folder(playbook=None, layers=("core", "api"), issues="core: 11\napi: 12\n",
+                 contracts=f.contract("core"))
+
+    for origin_head in (True, False):
+        head_label = "with" if origin_head else "without"
+
+        @test("T2: stale checkout feat-example declaring :api does not make feat/example-api MERGE_HEAD "
+              + "interrupt legacy fix/example owner, " + head_label + " origin/HEAD, GitHub available")
+        def legacy_stale_routes(f, origin_head=origin_head):
+            legacy_owner_with_unrelated_api_merge(f, origin_head)
+            expected = f.inspect(script, ["feat-example"], CLASSIFY, "bug-fix")
+            stale_checkout_legacy_folder(f)
+            routed = f.inspect(script, ["feat-example"], CLASSIFY, "bug-fix")
+            assert routed == expected, "stale checkout declaration changed the route"
+
+        @test("T2: stale checkout feat-example declaring :api does not make feat/example-api MERGE_HEAD "
+              + "interrupt legacy fix/example owner, " + head_label + " origin/HEAD, gh repo view unavailable")
+        def legacy_stale_offline(f, origin_head=origin_head):
+            legacy_owner_with_unrelated_api_merge(f, origin_head)
+            stale_checkout_legacy_folder(f)
+            f.state["repo_unavailable"] = True
+            f.inspect(script, ["feat-example"], error="unavailable", absent="sync interrupted")
+
     # A team re-invocation with no recoverable change state: no verified folder,
     # no change branch or worktree, and GitHub answers with no PR for it.
     for target in ("feat-example", "feat/example"):
