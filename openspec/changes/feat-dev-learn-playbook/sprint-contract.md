@@ -20,3 +20,5 @@ Evaluator: fresh isolated Codex evaluator, history-free head/base exports, all m
 - [x] L-P11: fresh isolated evaluator replays the self-correction example and selects the active dev playbook; all prior checks and six suites PASS again. L-P11 supersedes the historical copy expectation; c4c8529 aligns that expected-hunk sentence without changing shipped prompts.
 
 - [x] L-R14 fresh isolated evaluation PASS: MERGE_HEAD and unfinished selected-worktree journal each stop before route 2 without writes or TEAM line; neither guard permits learn. All 54 manual cases, 11 validators and six offline suites passed.
+
+Cross-review: Codex, 4 passes, converged at 0f1aef0 (merge base 9ea224e359b31198bebed7ac9054f76dddb25d30).
