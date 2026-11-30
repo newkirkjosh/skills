@@ -26,7 +26,7 @@ Phase 5 and the Phase 6 close-out in `lifecycle.md`: from an evaluated, cross-re
    - every blocking finding fixed, every other finding fixed or dismissed with evidence, and zero unresolved review threads after pagination to exhaustion;
    - the caller gate (above).
 
-   **Only `team` merges.** When every gate holds, report `merge-ready`: the PR URL, the head SHA, review coverage, the ledger location, the tracker state, and whether the repository's Merge policy would let `team` (the skill or the playbook) merge it (no policy, or a path it reserves for the user, means the merge is the user's). When a gate fails or is unknown, report `blocked` with the failures or missing evidence. The user merges, or asks for the merge, or `team` (either entry) merges after its own re-check.
+   **Only `team` merges.** When every gate holds, report `merge-ready`: the PR URL, the head SHA, review coverage, the ledger location, the tracker state, and whether the repository's Merge policy would let each `team` entry merge it, answered separately, since a coordinator can't tell which entry started it: the `team` skill, and `dev`'s `team` playbook, which only a policy naming that playbook covers (gate 2 of `team-merge-gate.md`; no policy, or a path it reserves for the user, means the merge is the user's). When a gate fails or is unknown, report `blocked` with the failures or missing evidence. The user merges, or asks for the merge, or `team` (either entry) merges after its own re-check.
 
 ## Close-out
 
