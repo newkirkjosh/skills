@@ -164,3 +164,7 @@ grep -nE 'references/inbox\.md|`inbox\.md`|skills/learn|\.\./' \
 - Do not accept `check-refs.sh` exit 0 as proof that a prose pointer is right; follow each named file by eye (L-L1 to L-L3).
 - Known-and-accepted, not failures: the `learn` procedure exists twice during the overlap (`skills/learn/` and the new playbook with `learn-inbox.md`); the global instructions still name the old skill's inbox reference and `/learn review` until the separate dotfiles PR; the copied text keeps its long sentences so the diff stays a reviewable copy; `skills/cross-review` and `skills/github` text naming `learn` stays, being true while both entries exist.
 - Out of scope, so any hit is a scope breach (L-D5): edits to `skills/learn/`, `skills/dev/scripts/`, the dotfiles or global instructions; moves of `discovery`, `spec-writer`, `arch-review` or `cross-review`; any improvement to the copied procedure beyond the allowed hunks; a route renumbering.
+
+### Self-correction owner replay (L-P11)
+
+Run the example as `/dev learn`: its Step 3 selects `dev`'s `references/playbook-learn.md` as owner, so the edit targets the active playbook and leaves frozen `skills/learn/` untouched. Check the example and search all new-side references for another standalone self-owner.

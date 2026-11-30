@@ -135,7 +135,7 @@ Request: “/dev learn: the skill lists principles but leaves the agent guessing
 
 1. Resolve the loaded skill to its source catalog and read its authoring instructions.
 2. Record the observed ambiguity, the missing sequence, the requested ordered procedure and the user’s correction as evidence.
-3. Choose the procedure in `learn` as the owner. Check whether that rewrite already exists or is pending.
+3. Choose `dev`'s `references/playbook-learn.md` as the owner. Check whether that rewrite already exists or is pending.
 4. Prepare an isolated worktree and read the current procedure.
 5. Rewrite it as ordered actions with a result at each step, preserving source discovery, privacy and authorization boundaries.
 6. Replay this request through the new sequence. As a counterexample, replay a correction already fixed in an open PR: it must produce an evidenced no-op instead of another edit.
