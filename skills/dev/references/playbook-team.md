@@ -1,4 +1,4 @@
-Writes run state under `<common git dir>/team/` (`references/team-run-state.md`), plus preflight's disposable probe: a scratch worktree, branch and files, removed before any change starts (`references/team-preflight.md`); launches and supervises one `dev` coordinator per change, merges a PR only after re-checking every gate (`references/team-merge-gate.md`), and never writes code. The terminal report is the final report: one row per change, merged, merge-ready or blocked.
+Writes run state under `<common git dir>/team/` (`references/team-run-state.md`), plus preflight's disposable probe: a scratch worktree, branch and files, removed before any change starts, and, where commits are signed, one unreferenced signed commit object its signing check leaves in the object database (`references/team-preflight.md`); launches and supervises one `dev` coordinator per change, merges a PR only after re-checking every gate (`references/team-merge-gate.md`), and never writes code. The terminal report is the final report: one row per change, merged, merge-ready or blocked.
 
 # Team
 
