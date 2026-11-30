@@ -68,7 +68,7 @@ sed -e 's#references/team-\(merge-gate\|preflight\|run-state\)\.md#references/\1
 diff "$TMPDIR/team-body.txt" "$TMPDIR/playbook-norm.txt"
 ```
 
-Expected: the hunks are the additions at the top (the write-scope and terminal-report lines, and at most the removed `# Team` heading or its replacement) and the two When to Use sentences that now name `/dev team` (the explicit-invocation sentence and the post-handoff re-entry sentence, which T-P3 requires). Any other changed or deleted line, other than a wording change that a repoint itself forces (for example `dev`'s `../dev/references/lifecycle.md` becoming `` `references/lifecycle.md` ``), fails.
+Expected: the hunks are the additions at the top (the `**Write scope:**` paragraph with the terminal report, after the kept `# Team` heading) and the two When to Use sentences that now name `/dev team` (the explicit-invocation sentence and the post-handoff re-entry sentence, which T-P3 requires). Any other changed or deleted line, other than a wording change that a repoint itself forces (for example `dev`'s `../dev/references/lifecycle.md` becoming `` `references/lifecycle.md` ``), fails.
 
 ```bash
 # The three references: byte-identical after the repoints.
