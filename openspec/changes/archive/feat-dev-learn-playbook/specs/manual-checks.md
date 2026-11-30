@@ -92,13 +92,15 @@ norm() {
       -e 's#/dev learn note#learn note#g' \
       -e 's#/dev learn review#learn review#g' "$1"
 }
+T=$(mktemp -d)
 # Playbook body vs learn/SKILL.md, frontmatter dropped, new-side names normalized back.
-awk 'f>=2{print} /^---$/{f++}' skills/learn/SKILL.md > "$TMPDIR/learn-body.txt"
-norm skills/dev/references/playbook-learn.md > "$TMPDIR/playbook-learn-norm.txt"
-diff "$TMPDIR/learn-body.txt" "$TMPDIR/playbook-learn-norm.txt"
+awk 'f>=2{print} /^---$/{f++}' skills/learn/SKILL.md > "$T/learn-body.txt"
+norm skills/dev/references/playbook-learn.md > "$T/playbook-learn-norm.txt"
+diff "$T/learn-body.txt" "$T/playbook-learn-norm.txt"
 # Inbox reference: identical after the same normalization.
-norm skills/dev/references/learn-inbox.md > "$TMPDIR/learn-inbox-norm.txt"
-diff skills/learn/references/inbox.md "$TMPDIR/learn-inbox-norm.txt"
+norm skills/dev/references/learn-inbox.md > "$T/learn-inbox-norm.txt"
+diff skills/learn/references/inbox.md "$T/learn-inbox-norm.txt"
+rm -rf "$T"
 ```
 
 Normalization self-test, run at baseline: applying the forward repoint (`references/inbox.md` → `references/learn-inbox.md`, `` `inbox.md` `` → `` `learn-inbox.md` ``) to the old body and then `norm` gives an empty `diff` (exit 0), so the commands detect only real changes.
@@ -111,7 +113,7 @@ Expected for the playbook: one added block at the top (the `**Write scope:**` pa
 | L-D2 | Inbox diff above | Empty, or the line 3 mode-name hunk only | FAIL: `skills/dev/references/learn-inbox.md` does not exist |
 | L-D3 | Headings unchanged: `grep -n '^#\{1,3\} ' skills/learn/SKILL.md` (13 headings) against the same on the playbook | Same 13 headings in the same order (Learn, Choose the mode, Steps 1–7, Note mode, Review mode, Example, Gotchas), none added | FAIL: file absent |
 | L-D4 | `skills/learn/` untouched: `git diff --exit-code origin/main -- skills/learn`; `git status --short skills/learn` | Exit 0; no output | PASS (control): exit 0 at baseline; must stay 0 |
-| L-D5 | Nothing else changed: `git diff --name-only origin/main` | Only `skills/dev/SKILL.md`, `skills/dev/references/playbook-learn.md`, `skills/dev/references/learn-inbox.md`, `README.md`, `AGENTS.md` (only the Merge policy's "stops at merge-ready, or earlier at its own terminal report" clause, L-P9) and `openspec/changes/feat-dev-learn-playbook/**`; no `skills/learn/*`, `skills/dev/scripts/*`, `skills/dev/LICENSE.txt` (notice identical), `skills/cross-review/*`, `skills/github/*`, `REVIEW.md`, `.coderabbit.yaml` or `.github/*` | PASS (control): baseline lists only the change folder |
+| L-D5 | Nothing else changed: `git diff --name-only origin/main` | Only `skills/dev/SKILL.md`, `skills/dev/references/playbook-learn.md`, `skills/dev/references/learn-inbox.md`, `README.md`, `AGENTS.md` (only the Merge policy's "stops at merge-ready, or earlier at its own terminal report" clause, L-P9) and `openspec/changes/feat-dev-learn-playbook/**` (after the archive move, `openspec/changes/archive/feat-dev-learn-playbook/**`); no `skills/learn/*`, `skills/dev/scripts/*`, `skills/dev/LICENSE.txt` (notice identical), `skills/cross-review/*`, `skills/github/*`, `REVIEW.md`, `.coderabbit.yaml` or `.github/*` | PASS (control): baseline lists only the change folder |
 
 ### Link resolution
 
