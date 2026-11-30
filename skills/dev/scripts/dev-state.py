@@ -257,29 +257,40 @@ def inspect(args):
         allowed = {canonical, stem_branch} | {canonical + "-" + layer for layer in declared}
         return change, stem_branch, canonical, folder, contents, declared, allowed
 
-    def check_resolved_sync():
+    def resolved_sync_stop():
         # Interrupted sync precedes every GitHub read (routing step 1): check
         # the change this resolution names from local evidence alone. A
         # resolution failure is reported by the full resolution instead.
         try:
             change, stem_branch, canonical, *_, allowed = resolve(target)
         except EvidenceError:
-            return
-        # Without a default ref, ownership and artifact precedence are
-        # unverifiable: layers declared by fallback sources never count.
-        check_sync(change, allowed if base else {canonical, stem_branch})
+            return None
+        try:
+            # Without a default ref, ownership and artifact precedence are
+            # unverifiable: layers declared by fallback sources never count.
+            check_sync(change, allowed if base else {canonical, stem_branch})
+        except EvidenceError as stop:
+            return stop
+        return None
 
-    # origin/HEAD, read locally, stands in for the default until GitHub names it.
+    # The GitHub-free pre-check, with origin/HEAD read locally as the default,
+    # is only provisional: it decides only when the repository view fails.
     local_head = git("symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD", optional=True).stdout.strip()
     base = local_head if local_head.startswith("origin/") and git(
         "rev-parse", "--verify", "-q", local_head + "^{commit}", optional=True).returncode == 0 else None
-    if not explicit_pr:
-        check_resolved_sync()
-    repo = read_json("gh", "repo", "view", "--json", "nameWithOwner,defaultBranchRef")
+    provisional = None if explicit_pr else resolved_sync_stop()
+    try:
+        repo = read_json("gh", "repo", "view", "--json", "nameWithOwner,defaultBranchRef")
+    except EvidenceError:
+        if provisional:
+            raise provisional from None
+        raise
     default = repo["defaultBranchRef"]["name"]
-    guessed, base = base, "origin/" + default
-    if not explicit_pr and guessed != base:
-        check_resolved_sync()
+    base = "origin/" + default
+    # GitHub's default decides, still before any PR read.
+    stop = None if explicit_pr else resolved_sync_stop()
+    if stop:
+        raise stop
     offline = False
     if target.startswith("https://") and explicit_pr:
         if target.split("/pull/")[0].removeprefix("https://github.com/").lower() != repo["nameWithOwner"].lower():
