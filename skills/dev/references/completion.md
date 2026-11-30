@@ -6,7 +6,7 @@ Phase 5 and the Phase 6 close-out in `lifecycle.md`: from an evaluated, cross-re
 
 ## Rules
 
-- **Authority.** Completion runs under the `dev` invocation the user (or `team`) started: pushing and opening or updating the PR need no further confirmation. `dev` never merges (step 6). Reading another skill never widens what the user asked for.
+- **Authority.** Completion runs under the `dev` invocation the user (or `team`) started: pushing and opening or updating the PR need no further confirmation. Only `team` (the skill or the playbook) merges by itself (step 6). Reading another skill never widens what the user asked for.
 - **Caller gate.** The evaluator passed at SHA S (the layer's `Evaluated at:` line), `git merge-base --is-ancestor S <head>` exits 0 (otherwise the evaluation doesn't cover this head: re-evaluate), and every commit in the **review range** has a ledger record `behavioral: no` (review-continuity reference in `cross-review`). The review range is `git rev-list S..<head> --not <default sha>`, where `<default sha>` is the default-branch commit last merged in (or the merge base): it includes the merge commits that sync the branch and excludes the default-branch commits they bring in. A sync's merge commit is `behavioral: no` only when it merged cleanly and the incoming changes touch none of the change's files or the code paths its stories exercise. `team` checks the same range. The contract, review-record and archive commits are recorded before Phase 5 starts; every fix committed here is recorded as it is made. A missing record is unmet.
 - **Fixes.** Classify each in-scope completion fix `behavioral: yes|no` before committing it. A non-behavioral fix goes to a fresh implementer (`implementer.md`) with the Scope Brief and the fix list (the few-lines-of-wording exception in Roles still applies), then local checks, a commit and its classification, a review of the committed delta, then one push. A behavior-changing fix is not pushed: run the re-evaluation loop in Phase 5 of `lifecycle.md`, then resume here at step 2, which pushes once.
 - **Archive.** The archive move is already in the candidate head as Phase 4's last commit. Re-evaluation edits `openspec/changes/archive/<feat-name>/sprint-contract.md` in place; the folder never moves back.
@@ -26,7 +26,7 @@ Phase 5 and the Phase 6 close-out in `lifecycle.md`: from an evaluated, cross-re
    - every blocking finding fixed, every other finding fixed or dismissed with evidence, and zero unresolved review threads after pagination to exhaustion;
    - the caller gate (above).
 
-   **`dev` never merges.** When every gate holds, report `merge-ready`: the PR URL, the head SHA, review coverage, the ledger location, the tracker state, and whether the repository's Merge policy would let `team` merge it (no policy, or a path it reserves for the user, means the merge is the user's). When a gate fails or is unknown, report `blocked` with the failures or missing evidence. The user merges, or asks for the merge, or `team` merges after its own re-check.
+   **Only `team` merges.** When every gate holds, report `merge-ready`: the PR URL, the head SHA, review coverage, the ledger location, the tracker state, and whether the repository's Merge policy would let each `team` entry merge it, answered separately, since a coordinator can't tell which entry started it: the `team` skill, and `dev`'s `team` playbook, which only a policy naming that playbook covers (gate 2 of `team-merge-gate.md`; no policy, or a path it reserves for the user, means the merge is the user's). When a gate fails or is unknown, report `blocked` with the failures or missing evidence. The user merges, or asks for the merge, or `team` (either entry) merges after its own re-check.
 
 ## Close-out
 
@@ -41,6 +41,6 @@ Never close the `parent:` or `epic:` line in `issues.md`. Stopping at `merge-rea
 
 - **Headless runs wait in the foreground.** When nothing can wake you mid-run (`claude -p`, `codex exec`, a scheduled job), a backgrounded waiter's result never arrives: follow the headless rules in `host-adapters.md` when waiting for checks, and never end the turn while one is outstanding.
 - Each extra push to a branch with `cancel-in-progress` CI throws away the running pipeline. Pushing a "quick fix" while CI runs has cost whole slow runs; local checks first, then one push.
-- A green run on an earlier commit says nothing about the head. Re-check right before handing off; whoever merges uses `--match-head-commit`, which fails if a push slipped in.
+- A green run on an earlier commit says nothing about the head. Re-check right before handing off; whoever merges guards that head (`--match-head-commit`, or the `sha` of `team`'s REST merge), which fails if a push slipped in.
 - Merge commits and rebase merges are never used; squash only.
 - When the branch lives in a worktree, `--delete-branch` can't delete the local branch. Phase 6 cleans up with `wt remove <branch>` from the main checkout; never force-delete it.
