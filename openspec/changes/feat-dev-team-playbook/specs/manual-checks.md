@@ -50,7 +50,7 @@ Each routing case also replays every shared instruction reachable after selectio
 
 | ID | Check | Expected | Baseline result |
 |---|---|---|---|
-| T-P1 | `skills/dev/references/playbook-team.md` opens with its write scope and its terminal report, before the procedure, as the other playbooks do (read the first lines of `playbook-status.md` and `playbook-pickup.md` for the form) | The first paragraph states: writes only run state under `<common git dir>/team/`, launches and supervises coordinators, merges only after re-checking every gate, never writes code; and the terminal report is the final report (every change merged, merge-ready or blocked) | FAIL: file absent |
+| T-P1 | `skills/dev/references/playbook-team.md` opens with its write scope and its terminal report, before the procedure, as the other playbooks do (read the first lines of `playbook-status.md` and `playbook-pickup.md` for the form) | The first paragraph states: writes run state under `<common git dir>/team/`, plus preflight's disposable probe (a scratch worktree, branch and files, removed before any change starts; an opener omitting the probe FAILS), launches and supervises coordinators, merges only after re-checking every gate, never writes code; and the terminal report is the final report (every change merged, merge-ready or blocked) | FAIL: file absent |
 | T-P2 | The file has no frontmatter, as the other `playbook-*.md` files | `head -1` is not `---` | FAIL: file absent |
 | T-P3 | The playbook says its authority ends at its handoff, the final report, and a later request is handled directly unless the user invokes `/dev team` again (the line "The workflow ends at its handoff" from `skills/team/SKILL.md`, repointed) | Present | FAIL: file absent |
 
@@ -84,7 +84,7 @@ Expected: for `run-state`, no output. For `preflight`, one hunk: "Session operat
 
 | ID | Check | Expected | Baseline result |
 |---|---|---|---|
-| T-D1 | Playbook diff above | Only the opening lines differ | FAIL: `skills/dev/references/playbook-team.md` does not exist (`diff` exits 2) |
+| T-D1 | Playbook diff above | Only the opening lines, plus the two `/dev team` hunks in When to Use (the explicit-invocation sentence and the post-handoff re-entry sentence, which T-P3 requires) | FAIL: `skills/dev/references/playbook-team.md` does not exist (`diff` exits 2) |
 | T-D2 | `team-merge-gate.md` diff above | Only the three stated hunks (lifecycle path, gate 2 policy clause, `playbook-team.md` step 5 pointer) | FAIL: file absent |
 | T-D3 | `team-preflight.md` diff above | Only the stated `playbook-team.md` Session operations hunk (its `run-state.md` mention becomes `team-run-state.md`, normalized away by the command) | FAIL: file absent |
 | T-D4 | `team-run-state.md` diff above | Empty | FAIL: file absent |
