@@ -984,6 +984,33 @@ def main(script):
                 interrupt(f)
                 f.inspect(script, [target], error="sync interrupted")
 
+    # PR input whose verified head names a change with an unverified declared
+    # layer branch: the head's exact markers stop the run before any PR list
+    # read (head_ref of the missing layer branch), even when only `gh pr list`
+    # is down while `gh pr view` still resolves the PR.
+    def pr_head_declaring_missing_layer(f):
+        f.implementation(layers=("core", "api"), issues="core: 11\napi: 12\n",
+                         contracts=f.contract("core"))
+        f.pr()
+        f.state["pr_list_unavailable"] = True
+
+    for target in ("23", "https://github.com/owner/repo/pull/23"):
+        for label, interrupt in (("unfinished feat-example sync journal", unfinished_journal),
+                                 ("feat/example worktree MERGE_HEAD", change_merge_in_progress)):
+            @test("W2: " + label + " reports sync interrupted for PR input " + target
+                  + " (open PR, head feat/example declaring :core and :api, no feat/example-api branch)"
+                  + " with gh pr view available and gh pr list unavailable")
+            def pr_interrupt_before_pr_list(f, target=target, interrupt=interrupt):
+                pr_head_declaring_missing_layer(f)
+                interrupt(f)
+                f.inspect(script, [target], error="sync interrupted")
+
+        @test("W2: no interrupted sync for PR input " + target + " (head feat/example declaring :core and :api)"
+              + " with gh pr list unavailable still fails unavailable")
+        def pr_list_unavailable_without_interrupt(f, target=target):
+            pr_head_declaring_missing_layer(f)
+            f.inspect(script, [target], error="unavailable", absent="sync interrupted")
+
     # A team re-invocation with no recoverable change state: no verified folder,
     # no change branch or worktree, and GitHub answers with no PR for it.
     for target in ("feat-example", "feat/example"):

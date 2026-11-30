@@ -50,7 +50,8 @@ def fake():
             value = {"nameWithOwner": "owner/repo", "defaultBranchRef": {"name": "main"},
                      "url": "https://github.com/owner/repo"}
         elif args[:2] == ["pr", "list"]:
-            if state.get("gh_unavailable"):
+            # pr_list_unavailable: a list-only outage while `gh pr view` still answers.
+            if state.get("gh_unavailable") or state.get("pr_list_unavailable"):
                 print("offline API unavailable", file=sys.stderr)
                 return 1
             value = state["prs"]
