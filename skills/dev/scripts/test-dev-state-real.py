@@ -945,6 +945,25 @@ def main(script):
             f.state["repo_unavailable"] = True
             f.inspect(script, ["feat/example-api"], error="sync interrupted")
 
+    # Exact change markers need no default-branch ownership inference. A stale
+    # origin/HEAD and missing authoritative remote ref must not hide them.
+    for target in ("feat-example", "feat/example"):
+        for label, interrupt in (("unfinished feat-example sync journal", unfinished_journal),
+                                 ("feat/example worktree MERGE_HEAD", change_merge_in_progress)):
+            @test("U1: " + label + " reports sync interrupted for " + target
+                  + " with stale origin/HEAD, healthy GitHub main and missing origin/main")
+            def exact_interrupt_without_default(f, target=target, interrupt=interrupt):
+                f.implementation()
+                f.pr()
+                f.git("update-ref", "refs/remotes/origin/old", f.base)
+                f.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/old")
+                f.git("update-ref", "-d", "refs/remotes/origin/main")
+                # Control: without an exact marker, unavailable evidence must
+                # still stop without inventing a lifecycle step.
+                f.inspect(script, [target], error="unavailable", absent="sync interrupted")
+                interrupt(f)
+                f.inspect(script, [target], error="sync interrupted")
+
     # A team re-invocation with no recoverable change state: no verified folder,
     # no change branch or worktree, and GitHub answers with no PR for it.
     for target in ("feat-example", "feat/example"):
