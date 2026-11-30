@@ -325,10 +325,11 @@ def inspect(args):
         if stop:
             raise stop from None
         raise
+    # Interrupted sync precedes every further GitHub read, including the PR
+    # lookups head_ref makes for layer branches without a local ref.
+    check_sync(change, allowed)
     relevant = sorted(b for b in allowed if head_ref(b))
     relevant_trees = [t for t in trees if t.get("branch") in allowed]
-
-    check_sync(change, allowed)
 
     prs = [pr for branch in relevant or [stem_branch] for pr in branch_prs(branch)]
     if target_pr and all(p["number"] != target_pr["number"] for p in prs):
