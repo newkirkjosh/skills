@@ -168,3 +168,7 @@ grep -nE 'references/inbox\.md|`inbox\.md`|skills/learn|\.\./' \
 ### Self-correction owner replay (L-P11)
 
 Run the example as `/dev learn`: its Step 3 selects `dev`'s `references/playbook-learn.md` as owner, so the edit targets the active playbook and leaves frozen `skills/learn/` untouched. Check the example and search all new-side references for another standalone self-owner.
+
+### Explicit edit-worktree sync guard (L-R14)
+
+For `/dev learn` explicitly selecting an existing change worktree, replay with `MERGE_HEAD` present and separately with an unfinished sync journal. Route 1 resolves only that selected change read-only, checks both guards and stops without writes or a TEAM line. With neither condition, route 2 selects learn. Merely running from a change worktree without selecting it for edits still follows L-R11/L-R12. No worktree is recreated to check.
