@@ -23,4 +23,4 @@ Evaluator: fresh isolated Codex evaluator, history-free head/base exports, all m
 
 - [x] Hosted-review fixes (manual-check scratch dir, L-D5 archive path, learn's lifecycle-state limit versus selected-worktree edits): fresh isolated evaluator PASS at 95dc3a6; every L-R, L-C, L-P, L-D, L-L and V case plus all six offline suites passed (cross-review 111/0, export 12/0, verify-change 102/0). V-9 supplied by the coordinator: `scripts/check-private.sh` exit 0 in the worktree at 95dc3a6. P-1 history half and P-3 supplied by the coordinator: no report or command in this run read, listed or wrote the inbox.
 
-Cross-review: Codex, 4 passes, converged at 0f1aef0 (merge base 9ea224e359b31198bebed7ac9054f76dddb25d30).
+Cross-review: Codex, round 1 converged at 0f1aef0 after 4 passes; round 2 (hosted-review fixes) converged at 843905f after 1 pass (merge base 9ea224e359b31198bebed7ac9054f76dddb25d30).
