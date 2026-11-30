@@ -3,7 +3,7 @@
 **Derived from:** specs/stories.md
 
 ## :catalog
-Evaluated at: 53e2f9e96c1a088385dcef3259ccef7f5ba9955f
+Evaluated at: 95dc3a66fa46b93e49424a28665ae48938170b4d
 Evaluator: fresh isolated Codex evaluator, history-free head/base exports, all manual paper replays and all bundled offline suites PASS. Privacy script supplied separately by coordinator (exit 0); evaluator independently scanned export patterns. VERDICT: PASS with coordinator privacy evidence.
 
 - [x] Story 1, routing (L-R1 to L-R13): route 2 selects `playbook-learn.md` only for a request starting `/dev learn`, with `note` and `review` picking their modes and anything else the default flow; `/dev team` unchanged; no route renumbered and `skills/dev/scripts` unchanged; wording ("learn from that correction", "use dev to learn …") and numbered `team` re-invocations, even quoting `/dev learn`, never match; route 1 ignores unrelated state and checks both guards for explicitly selected existing change edit worktrees.
@@ -20,5 +20,7 @@ Evaluator: fresh isolated Codex evaluator, history-free head/base exports, all m
 - [x] L-P11: fresh isolated evaluator replays the self-correction example and selects the active dev playbook; all prior checks and six suites PASS again. L-P11 supersedes the historical copy expectation; c4c8529 aligns that expected-hunk sentence without changing shipped prompts.
 
 - [x] L-R14 fresh isolated evaluation PASS: MERGE_HEAD and unfinished selected-worktree journal each stop before route 2 without writes or TEAM line; neither guard permits learn. All 54 manual cases, 11 validators and six offline suites passed.
+
+- [x] Hosted-review fixes (manual-check scratch dir, L-D5 archive path, learn's lifecycle-state limit versus selected-worktree edits): fresh isolated evaluator PASS at 95dc3a6; every L-R, L-C, L-P, L-D, L-L and V case plus all six offline suites passed (cross-review 111/0, export 12/0, verify-change 102/0). V-9 supplied by the coordinator: `scripts/check-private.sh` exit 0 in the worktree at 95dc3a6. P-1 history half and P-3 supplied by the coordinator: no report or command in this run read, listed or wrote the inbox.
 
 Cross-review: Codex, 4 passes, converged at 0f1aef0 (merge base 9ea224e359b31198bebed7ac9054f76dddb25d30).
