@@ -18,7 +18,7 @@ Installs are symlinks into the checkout, so `git pull` updates every skill at on
 
 | Skill | Purpose |
 |---|---|
-| `dev` | Routes explicit requests to team, status, investigation, prototype, pickup, bug-fix, change or setup playbooks. Bug-fix and change share the evaluated, cross-reviewed lifecycle through a merge-ready PR and post-merge cleanup; only the `team` playbook, like the `team` skill, merges, after re-checking every gate. |
+| `dev` | Routes explicit requests to team, learn, status, investigation, prototype, pickup, bug-fix, change or setup playbooks. Bug-fix and change share the evaluated, cross-reviewed lifecycle through a merge-ready PR and post-merge cleanup; only the `team` playbook, like the `team` skill, merges, after re-checking every gate. |
 | `team` | Runs `dev` for several approved changes at once, one background subagent each, in dependency order, and merges each PR after re-checking every gate. |
 | `discovery` | Viability, one-pager, job stories and user flows for a new idea. |
 | `spec-writer` | Per-feature legacy custom change folders: proposal, stories, design, tasks. |
