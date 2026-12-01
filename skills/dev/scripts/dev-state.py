@@ -107,6 +107,12 @@ def inspect(args):
         if branch in branches:
             return "refs/heads/" + branch
         if offline:
+            # Without further GitHub reads, only the PR head gh pr view already
+            # verified counts, and only when its remote-tracking ref matches.
+            if target_pr and target_pr["state"] == "OPEN" and target_pr["headRefName"] == branch:
+                tracked = git("rev-parse", "--verify", "-q", "refs/remotes/origin/" + branch + "^{commit}", optional=True)
+                if tracked.returncode == 0 and tracked.stdout.strip() == target_pr["headRefOid"]:
+                    return "refs/remotes/origin/" + branch
             return None
         if branch not in remote_heads:
             open_prs = {p["number"]: p for p in branch_prs(branch) if p["state"] == "OPEN"}
