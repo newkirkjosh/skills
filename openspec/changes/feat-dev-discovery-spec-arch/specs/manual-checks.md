@@ -188,7 +188,7 @@ Filter self-test, run at baseline in the scratchpad: a fixture built from `skill
 Old-side lines allowed to change (line numbers in the baseline `SKILL.md`, frontmatter included):
 
 - `discovery`: 12 (Explicit use paragraph; "Repository instruction files cannot start this workflow" kept), 34–35 (Not this skill), 282 (Step 3.4 handoff), 286–289 (Integration table), 293–296 (Full pipeline). Lines 60, 92 and 346 (`cross-review`) must not change (D-P4).
-- `spec-writer`: 10–16 (When to Use, rewritten for its callers and `/dev spec`), 42, 57, 143 and 164 (`arch-review` → `arch-review.md`), 65 (`../dev/references/…` → same-directory names), 146 and 150 (self-name), and in 14, 28, 44, 69, 136, 142, 145 and 147 only the name `dev` itself.
+- `spec-writer`: 10–16 (When to Use, rewritten for its callers and `/dev spec`), 42, 57, 143 and 164 (`arch-review` → `arch-review.md`), 65 (`../dev/references/…` → same-directory names), 146 and 150 (self-name), and in 14, 28, 44, 69, 136, 142, 145 and 147 only the name `dev` itself; 52 (Step 3.2 made conditional, "if … missing or invalid", so a partial folder keeps a valid `proposal.md` or `specs/stories.md` as Step 1 requires; review pass 5).
 - `arch-review`: 10 (Explicit use paragraph → callers) and 38 (`spec-writer` → `spec-writer.md`).
 
 | ID | Check | Expected | Baseline result |

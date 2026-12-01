@@ -52,7 +52,7 @@ For an archive instruction from `dev`, use Archive action below instead of setup
 ## Step 3: Write proposal and stories
 
 1. If the request or discovery artifacts name a story group, resolve it and confirm only when ambiguous. Otherwise use the no-story-group path above for a bug, chore or other requested change.
-2. Write `proposal.md` and `specs/stories.md` using the source rules above and templates below. For a change without a story group, use the no-story-group rule above.
+2. If `proposal.md` or `specs/stories.md` is missing or invalid, write it using the source rules above and templates below, preserving a valid existing one. For a change without a story group, use the no-story-group rule above.
 3. Carry the Scope Brief’s exclusions into non-goals and its Also update items into the planned scope. Leave plan checkboxes unticked.
 
 ## Step 4: Produce the design and layer tasks
