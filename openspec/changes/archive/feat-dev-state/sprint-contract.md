@@ -26,9 +26,7 @@
 
 Not a contract item: the evaluator's stricter "nothing under `.git` changes" reading. `wt list` writes worktrunk's own cache and default-branch setting; the Scope Brief excludes lifecycle writes only, and `dev`'s own status read makes the same call. Documented in `references/dev-state.md`.
 
-Evaluated at: 468a9f8f6eaadc23b4a59aae4dadaddb12012fa2
-Evaluator: eval_resume_nov29, fresh history-free head/base exports, PASS: 96 mocked and 148 real-Git cases; all catalog shell suites, validators, references and syntax passed. Independent legacy-fallback and conflicting-field CLI observations preserved snapshots.
+Evaluated at: f49ce0993e81a7351e0320a026b801391e956f28
+Evaluator: fresh history-free head/base exports, PASS on every item: 96 mocked and 172 real-Git cases, all catalog shell suites, validators, references and syntax.
 
-Latest delta: U1 regression and fix at 947a26e7acea61237662356ef53ddfd74b8660df follow that evaluation. The implementer ran 96 mocked plus 152 real-Git cases successfully, including four U1 regressions and no-marker controls. The fresh evaluate_u1 run has no available terminal result; the evaluation gate for this behavioral delta is unmet. Checked items above describe the recorded evaluator head, not a PASS for the latest delta.
-
-Cross-review: unavailable: Codex round 3 pass 5 attempt and Claude review of the latest Codex-authored delta both hit usage limits. Last completed pass 4 at 468a9f8 was not converged (U1). No review or merge gate is waived.
+Cross-review: codex, 9 passes (round 3), converged at f49ce09

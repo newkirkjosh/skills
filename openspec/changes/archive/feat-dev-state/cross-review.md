@@ -1,19 +1,19 @@
 # Cross-review: Dev state
 
-Status: blocked; not converged.
+Status: converged. Codex, round 3, pass 9 at f49ce0993e81a7351e0320a026b801391e956f28 (merge base 0a7c405f5faf99fceec72e2621da7c3743b1affe): no blockers.
 
-Last completed review: Codex reviewing Claude's continuation, round 3 pass 4, at 468a9f8f6eaadc23b4a59aae4dadaddb12012fa2. Merge base: 9ea224e359b31198bebed7ac9054f76dddb25d30. The authorized round limit is 15; four passes completed in this round. Earlier rounds and dispositions remain in the durable handoff ledger.
+## Rounds
 
-## Dispositions
+- Round 1 (Claude reviewing Codex, three passes): not converged. Ownership, squash-merge and layer-handoff blockers were fixed afterwards with regressions.
+- Round 2 (three passes): not converged. Layer snapshot, remote PR head, abbreviated ledger SHA and branch-only `wt` findings were fixed with regressions.
+- Round 3 (authorized by the user; limit raised to 15 passes): converged at pass 9. Fixed with regressions first: local sync head (S1), branch-only close-out (W1), ref-only first layer (L2), and the interrupted-sync-first ordering across every input form and outage (I1, Q1, Q2, T1, T2, S3, U1, V1, W2, W3, X1), plus missing change state for team re-invocations (M1).
 
-All earlier fixed findings remained fixed, including S3's original stale-default cases. The team-playbook update did not change the helper's per-change boundary.
+Most of the code after round 2 was written by Claude and reviewed by Codex. One fix (U1) was written by Codex; Claude reviewed it and found no blockers.
 
-U1 remained open at pass 4: with healthy GitHub naming a default snapshot absent locally, resolution failed before an exact-change interrupted-sync journal or canonical worktree MERGE_HEAD could be reported. The reviewer reproduced both markers with both input spellings. Four regressions were added first at c0c4cfc, and the fix at 947a26e checks only independent exact markers on resolution failure; it does not reuse unverified alias or layer stops. The implementer ran 248 routing cases successfully. This fix is provisional until reviewed.
+## Final pass
 
-## Unavailable coverage
+> No blockers found in the pass 9 delta. By inspection, `dev-state.py:109–115` fixes X1: the sync pre-check can use the verified open PR's matching remote-tracking head without calling `gh pr list`, and rejects a stale ref.
 
-The Codex pass 5 attempt hit a usage limit. Claude's separate cross-family review of the latest Codex-authored delta also hit a usage limit. Neither attempt is a completed review or a convergence result. A new review must carry the existing ledger and pass count.
+Codex's sandbox could not run the offline suite (no writable temporary directory); blind evaluators ran it at every fix head, last at f49ce09 (96 mocked, 172 real-Git cases).
 
-Fresh blind evaluation passed every contract item at 468a9f8, with 244 routing cases and the complete offline suite. The latest behavioral delta has no available terminal blind-evaluator report. Its independent evaluation gate remains unmet.
-
-CodeRabbit's existing PR report skips automatic review because the repository has fewer than ten stars; it posted no findings. Current-head CI and hosted evidence must be checked after publication. Nothing has been merged, and no unavailable gate has been waived.
+CodeRabbit skipped automatic review (repository under 10 stars) and posted no findings.
