@@ -309,7 +309,6 @@ def inspect(args):
     stop = None if explicit_pr else resolved_sync_stop()
     if stop:
         raise stop
-    offline = False
     if target.startswith("https://") and explicit_pr:
         if target.split("/pull/")[0].removeprefix("https://github.com/").lower() != repo["nameWithOwner"].lower():
             raise EvidenceError("PR URL repository does not match the inspected repository")
@@ -317,6 +316,12 @@ def inspect(args):
     if target_pr:
         check_pr_repository(target_pr)
         target = target_pr["headRefName"]
+        # The verified head now names the change as branch input would: check
+        # its sync state from local evidence before any further GitHub read.
+        stop = resolved_sync_stop()
+        if stop:
+            raise stop
+    offline = False
     try:
         change, stem_branch, canonical, folder, contents, declared, allowed = resolve(target)
     except EvidenceError:
