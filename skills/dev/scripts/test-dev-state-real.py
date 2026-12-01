@@ -1055,6 +1055,41 @@ def main(script):
             unfinished_journal(f)
             f.inspect(script, [target], error="sync interrupted")
 
+    # PR input whose verified head exists only as refs/remotes/origin/<head>:
+    # that snapshot alone declares feat/example-api as feat-example's :api
+    # layer. When it matches the SHA gh pr view returned, the local pre-check
+    # reads it before the PR list read that would otherwise mask the journal.
+    def pr_remote_only_layer_head(f, remote):
+        f.branch("feat/example-api")
+        f.folder(layers=("core", "api"), issues="core: 11\napi: 12\n", contracts=f.contract("core"))
+        f.write("api.py", "fixture = True\n")
+        f.head = f.commit("api layer declares the change")
+        f.git("checkout", "-q", "main")
+        f.state["branch"] = "main"
+        f.pr(branch="feat/example-api")
+        tracked = f.head
+        if remote == "stale":
+            tracked = f.git("rev-parse", "feat/example-api~1")
+        f.git("update-ref", "refs/remotes/origin/feat/example-api", tracked)
+        f.git("update-ref", "-d", "refs/heads/feat/example-api")
+        f.state["pr_list_unavailable"] = True
+
+    for target in ("23", "https://github.com/owner/repo/pull/23"):
+        @test("X1: unfinished feat-example sync journal reports sync interrupted for PR input " + target
+              + " whose head is only a remote-tracking ref matching the verified PR head, with gh pr list"
+              + " unavailable")
+        def pr_remote_snapshot_interrupt(f, target=target):
+            pr_remote_only_layer_head(f, "match")
+            unfinished_journal(f)
+            f.inspect(script, [target], error="sync interrupted")
+
+        @test("X1: a stale remote-tracking PR head is not read for PR input " + target
+              + " (journal present, gh pr list unavailable): fails unavailable")
+        def pr_stale_remote_snapshot_unavailable(f, target=target):
+            pr_remote_only_layer_head(f, "stale")
+            unfinished_journal(f)
+            f.inspect(script, [target], error="unavailable", absent="sync interrupted")
+
     # A team re-invocation with no recoverable change state: no verified folder,
     # no change branch or worktree, and GitHub answers with no PR for it.
     for target in ("feat-example", "feat/example"):
