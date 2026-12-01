@@ -1011,6 +1011,50 @@ def main(script):
             pr_head_declaring_missing_layer(f)
             f.inspect(script, [target], error="unavailable", absent="sync interrupted")
 
+    # PR input whose verified head is a declared layer branch without a folder
+    # of its own: only origin/main's feat-example declares :core and :api, and
+    # feat/example has no local ref. The change the head names is checked for
+    # an interrupted sync before the PR list read that feat/example's missing
+    # ref would need.
+    def pr_head_undeclaring_layer_branch(f):
+        f.git("checkout", "-q", "-b", "default-tip")
+        f.folder(layers=("core", "api"), issues="core: 11\napi: 12\n", contracts=f.contract("core"))
+        default_tip = f.commit("default declares the core and api layers")
+        f.git("checkout", "-q", "main")
+        f.git("branch", "-q", "-D", "default-tip")
+        f.git("update-ref", "refs/remotes/origin/main", default_tip)
+        # feat/example-api forks from before the folder existed: no folder of its own.
+        f.branch("feat/example-api")
+        f.write("api.py", "fixture = True\n")
+        f.head = f.commit("api implementation")
+        f.git("checkout", "-q", "main")
+        f.state["branch"] = "main"
+        f.pr(branch="feat/example-api")
+
+    for target in ("23", "https://github.com/owner/repo/pull/23"):
+        @test("W3: unfinished feat-example sync journal reports sync interrupted for PR input " + target
+              + " (open PR, head feat/example-api without its own folder, origin/main feat-example declaring"
+              + " :core and :api, no feat/example ref) with gh pr view available and gh pr list unavailable")
+        def pr_layer_head_interrupt_before_pr_list(f, target=target):
+            pr_head_undeclaring_layer_branch(f)
+            unfinished_journal(f)
+            f.state["pr_list_unavailable"] = True
+            f.inspect(script, [target], error="sync interrupted")
+
+        @test("W3: no interrupted sync for PR input " + target + " (head feat/example-api without its own"
+              + " folder, no feat/example ref) with gh pr list unavailable still fails unavailable")
+        def pr_layer_head_unavailable_without_interrupt(f, target=target):
+            pr_head_undeclaring_layer_branch(f)
+            f.state["pr_list_unavailable"] = True
+            f.inspect(script, [target], error="unavailable", absent="sync interrupted")
+
+        @test("W3: unfinished feat-example sync journal reports sync interrupted for PR input " + target
+              + " (head feat/example-api without its own folder, no feat/example ref) with gh pr list available")
+        def pr_layer_head_interrupt_pr_list_healthy(f, target=target):
+            pr_head_undeclaring_layer_branch(f)
+            unfinished_journal(f)
+            f.inspect(script, [target], error="sync interrupted")
+
     # A team re-invocation with no recoverable change state: no verified folder,
     # no change branch or worktree, and GitHub answers with no PR for it.
     for target in ("feat-example", "feat/example"):
