@@ -156,7 +156,7 @@ def inspect(args):
                     if directory is not None:
                         loaded["design.md"] = (directory / design).is_file()
                     else:
-                        listing = git("ls-tree", "--name-only", ref, "--", design, optional=True)
+                        listing = git("ls-tree", "-r", "--name-only", ref, "--", design, optional=True)
                         loaded["design.md"] = design in listing.stdout.splitlines()
                     return candidate, loaded
         return None, {}
