@@ -257,6 +257,7 @@ Automated in `skills/dev/scripts/test-dev-state.py` (mocked) and `test-dev-state
 | DS-6 | `issues.md`, no `design.md` (existing row-3 case, mocked; existing D1 case, real git) | `Reconstruct Scope Brief` | PASS (control) |
 | DS-7 | `design.md` and `issues.md` (mocked) | `Reconstruct Scope Brief` | PASS (control) |
 | DS-8 | No `design.md`, no `issues.md` (mocked) | `Reconstruct Scope Brief` | PASS (control) |
+| DS-9 | A directory named `design.md`, no `issues.md`, in the worktree and then on the branch ref only (real git) | `Reconstruct Scope Brief` from both | FAIL at `6194d91` on the branch ref: approval label; worktree read PASS |
 
 ## Reading rules for the reviewer
 

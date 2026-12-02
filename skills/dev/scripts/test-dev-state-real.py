@@ -419,6 +419,19 @@ def main(script):
         f.state["branch"] = "main"
         f.inspect(script, ["feat/example"], approval)
 
+    @test("D2: missing brief with a design.md directory on the branch ref reconstructs as in the worktree")
+    def design_directory_branch_ref(f):
+        f.implementation()
+        unapproved_design(f)
+        (f.root / "openspec/changes/feat-example/design.md").unlink()
+        f.write("openspec/changes/feat-example/design.md/notes.md", "# Notes\n")
+        f.commit("spec folder with a directory named design.md")
+        f.inspect(script, ["feat/example"], "Reconstruct Scope Brief")
+        f.trees = []
+        f.git("checkout", "-q", "main")
+        f.state["branch"] = "main"
+        f.inspect(script, ["feat/example"], "Reconstruct Scope Brief")
+
     @test("D2: missing brief with unapproved design on the default ref stops for design approval")
     def unapproved_design_default_ref(f):
         f.folder()
