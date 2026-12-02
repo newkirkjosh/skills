@@ -18,7 +18,7 @@ Then, checked in order, first match wins. Work proceeds one layer at a time, in 
 |---|---|
 | No change folder, active or archived (found nowhere above) | Phase 0: Scope Brief and OpenSpec setup |
 | Worktree, branch or PR exists, but no change folder | Reconstruct the change folder there from its commits (brief, proposal, stories, design note, tasks), commit it, then re-run detection |
-| Change folder exists, no `scope-brief.md` | Reconstruct the brief (see `scope-brief.md`). If its Path is `architectural`, or the folder has `design.md` and no `issues.md` (a `/dev spec` folder, or any design no one has approved yet), whatever Path the reconstruction gives, show the user `design.md` and stop for their approval before saving the brief; save it only once they approve, so a saved brief means the design gate passed. Then re-run detection |
+| Change folder exists, no `scope-brief.md` | Reconstruct the brief (see `scope-brief.md`). If its Path is `architectural` and `design.md` is missing, first produce it through `spec-writer.md` Step 4 (which reads `arch-review.md`), passing the reconstructed brief. If its Path is `architectural`, or the folder has `design.md` and no `issues.md` (a `/dev spec` folder, or any design no one has approved yet), whatever Path the reconstruction gives, show the user `design.md` and stop for their approval before saving the brief; save it only once they approve, so a saved brief means the design gate passed. Then re-run detection |
 | Change folder exists, no `issues.md` | Phase 1: Issue creation |
 | A branch of this change (in `wt list` until Phase 6 removes it) has a merged PR, whatever its issue's state (`Closes #<n>` closes a GitHub issue at merge) | Phase 6 for that branch's own layer, not "the layer" above: its close-out (step 0) touches only the issue that PR closes or links, so it never touches a layer still open, and reads each write back, so a repeat is harmless |
 | All sub-issues in `issues.md` are closed | Phase 6: Cleanup |
@@ -33,7 +33,7 @@ Then, checked in order, first match wins. Work proceeds one layer at a time, in 
 | PR open for the layer (none of the above: contract checked and reviewed, folder archived, every later commit `behavioral: no`) | Phase 5: Completion |
 
 
-**Folder and playbook recovery.** A folder counts here only after the verification in `playbook-pickup.md`; an unrelated directory is treated as a missing change folder. For a reconstruction row, include `Playbook: bug-fix` in the rebuilt Scope Brief for a `fix/` branch and `Playbook: change` otherwise. A brief the missing-folder row rebuilds, rather than recovers from a commit, takes the same design approval before it is saved (an `architectural` Path, or a `design.md` with no `issues.md`). Re-run Routing and pickup after reconstruction; existing state never starts a new front end.
+**Folder and playbook recovery.** A folder counts here only after the verification in `playbook-pickup.md`; an unrelated directory is treated as a missing change folder. For a reconstruction row, include `Playbook: bug-fix` in the rebuilt Scope Brief for a `fix/` branch and `Playbook: change` otherwise. A brief the missing-folder row rebuilds, rather than recovers from a commit, takes the same design approval before it is saved (an `architectural` Path, its missing `design.md` first produced the same way, or a `design.md` with no `issues.md`). Re-run Routing and pickup after reconstruction; existing state never starts a new front end.
 
 ## Phases
 
