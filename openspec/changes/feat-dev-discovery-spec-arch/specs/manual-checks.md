@@ -69,6 +69,8 @@ Baseline `Routing` has six routes: 1 interrupted sync (with a `/dev team` resolu
 
 Result column: FAIL means the baseline cannot satisfy the expected action (the instruction is absent or says the opposite). PASS (control) means the baseline already behaves as expected and the check guards against regression. NOT RUN means the check needs text that does not exist yet; record the deciding instruction after implementation.
 
+**After the #59 merge (Scope Brief, Narrowed later):** `origin/main` is `ff1f76a`; in S-R9, C-D5 and C-D7, `skills/dev/scripts/{dev-state.py,test-dev-state.py,test-dev-state-real.py}` and `skills/dev/references/dev-state.md` may also differ, for the dev-state section only; everything else those rows freeze stays frozen.
+
 ## Story 1: `/dev discovery` runs product discovery
 
 ### Routing
@@ -237,13 +239,28 @@ grep -rnE '(spec-writer|arch-review) skill|\.\./dev/|skills/(discovery|spec-writ
 | V-3 | `sed -n 's/^description: "\(.*\)"$/\1/p' skills/dev/SKILL.md \| wc -c` and its text | At most 1025 bytes, and the description lists the discovery and spec playbooks with the others, with no trigger-phrase list | FAIL on content: 666 at baseline, neither playbook named |
 | V-4 | `scripts/check-refs.sh` | Exit 0 | PASS (control) |
 | V-5 | `scripts/check-private.sh` | Exit 0 over every tracked file, this change folder included | PASS (control) |
-| V-6 | `bash -n` over every script, then every `scripts/test-*.sh` and `skills/*/scripts/test-*.sh` | Exit 0, unchanged by this docs-only change | PASS (control) |
+| V-6 | `bash -n` over every script, then every `scripts/test-*.sh` and `skills/*/scripts/test-*.sh` | Exit 0 | PASS (control) |
 | V-7 | `wc -l skills/dev/SKILL.md` | Under 500 | PASS (control): 102 at baseline |
 | V-8 | Each new reference has no frontmatter and is under the body limits (`wc -l`; the discovery copy is about 355 lines) | No `---` on line 1 | FAIL: files absent |
+
+## dev-state: design-approval stop with no `scope-brief.md`
+
+Automated in `skills/dev/scripts/test-dev-state.py` (mocked) and `test-dev-state-real.py` (real git); `bash skills/dev/scripts/test-dev-state.sh` runs both. Baseline: `7631104` plus the new tests. "Approval label" is `Reconstruct Scope Brief (design approval first)`. Every fixture has no `scope-brief.md`. The helper can't see the reconstructed Path, so the `architectural` case stays a paper check of `lifecycle.md`.
+
+| ID | Fixture (suite) | Expected label | Baseline result |
+|---|---|---|---|
+| DS-1 | `design.md`, no `issues.md`, in the worktree (mocked) | Approval label | FAIL: `Reconstruct Scope Brief` |
+| DS-2 | As DS-1, on a ref only (mocked) | Approval label | FAIL: `Reconstruct Scope Brief` |
+| DS-3 | As DS-1, in the branch's worktree (real git) | Approval label | FAIL: `Reconstruct Scope Brief` |
+| DS-4 | As DS-1, on the branch ref only (real git) | Approval label | FAIL: `Reconstruct Scope Brief` |
+| DS-5 | As DS-1, on the default ref only (real git) | Approval label | FAIL: `Reconstruct Scope Brief` |
+| DS-6 | `issues.md`, no `design.md` (existing row-3 case, mocked; existing D1 case, real git) | `Reconstruct Scope Brief` | PASS (control) |
+| DS-7 | `design.md` and `issues.md` (mocked) | `Reconstruct Scope Brief` | PASS (control) |
+| DS-8 | No `design.md`, no `issues.md` (mocked) | `Reconstruct Scope Brief` | PASS (control) |
 
 ## Reading rules for the reviewer
 
 - A check passes only on a quoted instruction. For the D-R, S-R, S-W, S-A and A-R cases, record the exact line of `SKILL.md` and of the selected reference that fixes the route and the writes.
 - Do not accept `check-refs.sh` exit 0 as proof that a prose pointer is right; follow each named file by eye (L-1 to L-6).
 - Known-and-accepted, not failures: each moved procedure exists twice during the overlap; discovery's viability review still names the `cross-review` skill until PR 4; the copies keep their long sentences; `/dev spec` leaves its change folder uncommitted; `skills/cross-review`, `skills/github`, `skills/team` and `skills/learn` text naming the old skills stays.
-- Out of scope, so any hit is a scope breach (C-D7): edits to the three old folders or `skills/dev/scripts/`; moving `cross-review` or repointing discovery's document-mode review; README rows of the old skills; any improvement to a copied procedure beyond the allowed lines; a route renumbering.
+- Out of scope, so any hit is a scope breach (C-D7): edits to the three old folders, or to `skills/dev/scripts/` beyond the dev-state section's files (`dev-state.py`, `test-dev-state.py`, `test-dev-state-real.py`); moving `cross-review` or repointing discovery's document-mode review; README rows of the old skills; any improvement to a copied procedure beyond the allowed lines; a route renumbering.

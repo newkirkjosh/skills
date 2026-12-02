@@ -29,5 +29,13 @@ When I ask `/dev how should I structure X`, `/dev where should Y live` or `/dev 
 I want the three old skills frozen and provenance unchanged.
 
 ### Acceptance criteria
-- [ ] `skills/discovery/`, `skills/spec-writer/`, `skills/arch-review/` and `skills/dev/scripts/` are byte-for-byte unchanged; `dev`'s `license:`, `metadata.upstream` and `LICENSE.txt` are unchanged.
+- [ ] `skills/discovery/`, `skills/spec-writer/`, `skills/arch-review/` are byte-for-byte unchanged, and `skills/dev/scripts/` changes only as Story 5 says; `dev`'s `license:`, `metadata.upstream` and `LICENSE.txt` are unchanged.
 - [ ] Only `skills/dev/`, `README.md`'s `dev` row, `AGENTS.md`'s internal-delegation example and this change folder change; every skill validates and `scripts/check-refs.sh`, `check-descriptions.sh` and `check-private.sh` pass.
+
+## Story 5: the read-only helper reports the design-approval stop
+When I run `dev-state.sh` on a change whose folder has a `design.md` no one approved, I want it to say the design is approved first, so it agrees with the lifecycle's entry table.
+
+### Acceptance criteria
+- [ ] A verified folder with no `scope-brief.md`, a `design.md` and no `issues.md` reports `Reconstruct Scope Brief (design approval first)`, whether the folder is read from a worktree, the branch or the default ref; with `issues.md`, or with no `design.md`, it reports `Reconstruct Scope Brief` as before.
+- [ ] `dev-state.md` says so, and that the helper can't tell the `architectural`-Path case, which needs the reconstructed brief; no other inspection result changes.
+- [ ] Route 2's `/dev spec` bullet names the archive check's fetch, so `SKILL.md`'s summary lists the same writes as `spec-writer.md`'s write scope.
