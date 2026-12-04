@@ -394,6 +394,53 @@ def main(script):
         f.state["issue_unavailable"] = True
         f.inspect(script, ["feat-example"], "Reconstruct Scope Brief")
 
+    approval = "Reconstruct Scope Brief (design approval first)"
+
+    def unapproved_design(f, root=None):
+        # A /dev spec folder: design.md, no issues.md, and here no brief.
+        directory = (root or f.root) / "openspec/changes/feat-example"
+        (directory / "scope-brief.md").unlink()
+        (directory / "issues.md").unlink()
+        f.write("openspec/changes/feat-example/design.md", "# Design\n", root)
+
+    @test("D2: missing brief with unapproved design in the worktree stops for design approval")
+    def unapproved_design_worktree(f):
+        f.implementation()
+        unapproved_design(f)
+        f.inspect(script, ["feat-example"], approval)
+
+    @test("D2: missing brief with unapproved design on the branch ref stops for design approval")
+    def unapproved_design_branch_ref(f):
+        f.implementation()
+        unapproved_design(f)
+        f.commit("spec folder awaiting design approval")
+        f.trees = []
+        f.git("checkout", "-q", "main")
+        f.state["branch"] = "main"
+        f.inspect(script, ["feat/example"], approval)
+
+    @test("D2: missing brief with a design.md directory on the branch ref reconstructs as in the worktree")
+    def design_directory_branch_ref(f):
+        f.implementation()
+        unapproved_design(f)
+        (f.root / "openspec/changes/feat-example/design.md").unlink()
+        f.write("openspec/changes/feat-example/design.md/notes.md", "# Notes\n")
+        f.commit("spec folder with a directory named design.md")
+        f.inspect(script, ["feat/example"], "Reconstruct Scope Brief")
+        f.trees = []
+        f.git("checkout", "-q", "main")
+        f.state["branch"] = "main"
+        f.inspect(script, ["feat/example"], "Reconstruct Scope Brief")
+
+    @test("D2: missing brief with unapproved design on the default ref stops for design approval")
+    def unapproved_design_default_ref(f):
+        f.folder()
+        unapproved_design(f)
+        spec = f.commit("spec folder awaiting design approval")
+        f.git("update-ref", "refs/remotes/origin/main", spec)
+        f.git("checkout", "-q", "--detach", f.base)
+        f.inspect(script, ["feat-example"], approval)
+
     @test("D1: missing issue map enters issue creation with unavailable tracker")
     def missing_issues_before_tracker(f):
         f.implementation()

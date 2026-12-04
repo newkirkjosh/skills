@@ -150,6 +150,14 @@ def inspect(args):
                         result = git("show", f"{ref}:{candidate}/{filename}", optional=True)
                         loaded[filename] = result.stdout if result.returncode == 0 else None
                 if loaded["scope-brief.md"] is not None or (loaded["proposal.md"] is not None and loaded["tasks.md"] is not None):
+                    # Presence only: the design's text selects no step, and
+                    # it is not ownership evidence, so it stays out of files.
+                    design = candidate + "/design.md"
+                    if directory is not None:
+                        loaded["design.md"] = (directory / design).is_file()
+                    else:
+                        listing = git("ls-tree", "-r", "--name-only", ref, "--", design, optional=True)
+                        loaded["design.md"] = design in listing.stdout.splitlines()
                     return candidate, loaded
         return None, {}
 
@@ -172,7 +180,8 @@ def inspect(args):
         if not re.fullmatch(r"[0-9a-f]{40}", inherited):
             raise EvidenceError("unavailable branch ancestry")
         # Include uncommitted artifacts from the matching worktree.
-        for filename, value in artifacts.items():
+        for filename in files:
+            value = artifacts[filename]
             previous = git("show", f"{inherited}:{candidate}/{filename}", optional=True)
             before = previous.stdout if previous.returncode == 0 else None
             if value != before:
@@ -500,7 +509,9 @@ def inspect(args):
         if not folder:
             return "Reconstruct change folder" if relevant or prs or relevant_trees else "Phase 0: Scope Brief and OpenSpec setup"
         if contents["scope-brief.md"] is None:
-            return "Reconstruct Scope Brief"
+            # No issue map means no one has approved the design yet (lifecycle.md).
+            unapproved = contents["design.md"] and contents["issues.md"] is None
+            return "Reconstruct Scope Brief" + (" (design approval first)" if unapproved else "")
         if contents["issues.md"] is None:
             return "Phase 1: Issue creation"
         if any(p["state"] == "MERGED" and p["headRefName"] in listed & allowed for p in prs):

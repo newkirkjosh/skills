@@ -305,6 +305,18 @@ def run_tests(script):
          update(files={folder + "/notes.md": "Keep me\n"}))
     case("row 3: verified legacy folder missing brief", "Reconstruct Scope Brief",
          mutate=remove("scope-brief.md"))
+    # Row 3's design-approval stop: an unapproved design (design.md, no
+    # issues.md) is shown before the reconstructed brief is saved.
+    approval = "Reconstruct Scope Brief (design approval first)"
+    case("row 3: missing brief with unapproved design stops for design approval", approval,
+         mutate=combine(remove("scope-brief.md", "issues.md"), change_file("design.md", "# Design\n")))
+    case("row 3: missing brief with unapproved design on a ref stops for design approval", approval,
+         mutate=combine(remove("scope-brief.md", "issues.md"), change_file("design.md", "# Design\n"),
+                        lambda s: s.update(remote_files=s["files"], files={}, worktree=False)))
+    case("row 3: missing brief with design and issue map reconstructs plainly", "Reconstruct Scope Brief",
+         mutate=combine(remove("scope-brief.md"), change_file("design.md", "# Design\n")))
+    case("row 3: missing brief, design and issue map reconstructs plainly", "Reconstruct Scope Brief",
+         mutate=remove("scope-brief.md", "issues.md"))
     case("row 4: missing issue map", "Phase 1: Issue creation", mutate=remove("issues.md"))
     case("row 5: merged PR preempts open issue", "Phase 6: Close-out", mutate=update(prs=[pr("MERGED")]))
     case("row 6: all child issues closed; open parent ignored", "Phase 6: Cleanup",
