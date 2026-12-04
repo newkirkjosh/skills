@@ -59,7 +59,7 @@ For an archive instruction from `dev`, use Archive action below instead of setup
 
 1. Preserve an existing design that still satisfies the scope and stories. If `design.md` is missing or invalid, produce it: write the short design note for a bounded change, or, for other changes, read `arch-review.md` and preserve its output verbatim.
 2. Derive missing or invalid tasks from the preserved or newly produced design and the stories. Use only the project’s layer names and order, omitting empty layers.
-3. Write `tasks.md`. Do not create `issues.md` or `sprint-contract.md`; their later owners remain unchanged.
+3. If `tasks.md` is missing or invalid, write it, preserving a valid existing one. Do not create `issues.md` or `sprint-contract.md`; their later owners remain unchanged.
 
 ## Step 5: Verify the artifacts and hand off
 
