@@ -28,4 +28,4 @@ Follow `cross-review.md` from its Step 2 for the chosen mode, with those inputs.
 
 ## Step 3: Report and stop
 
-Return the Result. An in-scope blocker is returned open for the user to fix, even when the user says "just fix it"; this playbook does not edit the reviewed work. A reply to a thread, a resolve or a post the user adds is handed back as theirs to do. Its rules end at the Result: a later request is standalone unless the user invokes `dev` again.
+Return the Result. An in-scope blocker is returned open for the user to fix, even when the user says "just fix it"; this playbook does not edit the reviewed work. A reply to a thread, a resolve or a post the user adds is handed back as theirs to do. The shared procedure's convention learning never edits here: a missing convention in a rules file (e.g. `REVIEW.md`), or any other file outside the write scope, is recorded as a proposed clarification in the ledger and returned in the Result for the user to apply. This playbook's rules end at the Result: a later request is standalone unless the user invokes `dev` again.
