@@ -24,7 +24,7 @@ Then resolve every input read-only, and pin the version, before `cross-review.md
 
 ## Step 2: Review
 
-Follow `cross-review.md` from its Step 2 for the chosen mode, with those inputs. In change mode, the scope for the prompt is the user's request verbatim, plus a Scope Brief only when the change's own `scope-brief.md` already exists; this playbook writes none. The runner reviews committed changes only: when it refuses a worktree with uncommitted or untracked files, report the review as unavailable with that reason (`cross-review.md`, Unavailable). Never commit, stash or clean to get past it. Hosted triage runs no model and never claims a cross-model pass.
+Follow `cross-review.md` from its Step 2 for the chosen mode, with those inputs. Run the runner with `GIT_OPTIONAL_LOCKS=0` in its environment (`GIT_OPTIONAL_LOCKS=0 bash <dev-dir>/scripts/cross-review.sh …`) so its `git status` checks refresh no index. In change mode, the scope for the prompt is the user's request verbatim, plus a Scope Brief only when the change's own `scope-brief.md` already exists; this playbook writes none. The runner reviews committed changes only: when it refuses a worktree with uncommitted or untracked files, report the review as unavailable with that reason (`cross-review.md`, Unavailable). Never commit, stash or clean to get past it. Hosted triage runs no model and never claims a cross-model pass.
 
 ## Step 3: Report and stop
 
