@@ -1,6 +1,6 @@
 # Host adapters
 
-Read this before the first spawn when the coordinator runs on a host other than Claude Code, or in a headless session; `completion.md`, `team` and `cross-review` point here for the same waits. `dev`'s lifecycle steps in `lifecycle.md` are written as operations; the example syntax in `SKILL.md` is Claude Code's. Adapted from fx/skills `dev/references/host-adapters.md` (see `LICENSE.txt`); Codex lifecycle behavior depends on the session’s supplied tools, not the CLI version alone. Inspect and probe those tools before relying on stop or capacity semantics. The current hosted interface is documented at https://developers.openai.com/api/docs/guides/responses-multi-agent; a different backend must prove its own lifecycle.
+Read this before the first spawn when the coordinator runs on a host other than Claude Code, or in a headless session; `completion.md`, `team` and `cross-review.md` point here for the same waits. `dev`'s lifecycle steps in `lifecycle.md` are written as operations; the example syntax in `SKILL.md` is Claude Code's. Adapted from fx/skills `dev/references/host-adapters.md` (see `LICENSE.txt`); Codex lifecycle behavior depends on the session’s supplied tools, not the CLI version alone. Inspect and probe those tools before relying on stop or capacity semantics. The current hosted interface is documented at https://developers.openai.com/api/docs/guides/responses-multi-agent; a different backend must prove its own lifecycle.
 
 ## Operations
 
@@ -12,7 +12,7 @@ Read this before the first spawn when the coordinator runs on a host other than 
 | Correct a running delegate | `SendMessage` | `send_message`, or `followup_task` to make it act |
 | Continue a finished delegate | `SendMessage` to its agent ID: it resumes in the background with its context, and its next final message arrives as a completion | `followup_task` |
 | Run a long command | `Bash` with `run_in_background: true` into a log; read it on the notification | Use the native long-command execution and continuation tools; keep waiting on the returned session until its terminal result |
-| Cross-model reviewer (`cross-review`) | `codex` | `claude` |
+| Cross-model reviewer (`cross-review.md`) | `codex` | `claude` |
 | Stop a running delegate | `TaskStop` | `interrupt_agent`, then `list_agents` to verify status; legacy backends may expose `close_agent` instead (see below) |
 | Instructions the host reads | `CLAUDE.md` (which imports `AGENTS.md`) | `AGENTS.md` only; never `CLAUDE.md` or `REVIEW.md` |
 | Skills directory | `~/.claude/skills` | `~/.agents/skills` |
@@ -39,7 +39,7 @@ When stopping, apply `TaskStop` to each known active task that the host lets the
 - **`task_name` takes only lowercase letters, digits and underscores.** `test-author-ui` is rejected; write `test_author_ui`.
 - **Delegation must be asked for in words.** Codex suppresses sub-agents unless the instructions explicitly ask for sub-agents or delegation, so when running `dev` under Codex, spawn sub-agents for the three roles as written; a child that should fan out must be told to in its `message`.
 - **One shared working directory, no isolation flag.** Every child runs in the same filesystem. `dev` already runs each change in its own worktree; pass that absolute path in every `message` and tell the child to `cd` there on every command.
-- **`claude -p` needs the network.** Under a sandbox that blocks it, the cross-model review fails with a connection error, not a review. Before escalating, confirm the worktree holds no secrets: the script sends the diff and the Scope Brief to the other model, which can read any file in the worktree. Then run the `cross-review` skill's `cross-review.sh` with the host's escalated permission rather than skipping the review.
+- **`claude -p` needs the network.** Under a sandbox that blocks it, the cross-model review fails with a connection error, not a review. Before escalating, confirm the worktree holds no secrets: the script sends the diff and the Scope Brief to the other model, which can read any file in the worktree. Then run `dev`'s `scripts/cross-review.sh` with the host's escalated permission rather than skipping the review.
 
 ## Headless sessions
 
