@@ -136,7 +136,7 @@ awk '/^1\. \*\*Incomplete sync/,/^2\. /' skills/dev/SKILL.md | grep -c '/dev rev
 Only these differences may appear: the opening block after the kept `#` heading (callers; for `cross-review.md`, in place of the "Explicit use only" paragraph), and on-the-spot repoints of the old-side lines listed below to `dev`'s references and runner. Run from the repository root.
 
 ```bash
-body() { awk 'f>=2{print} /^---$/{f++}' "$1"; }   # drop frontmatter, keep later '---' lines
+body() { if [ "$(head -1 "$1")" = "---" ]; then awk 'f>=2{print} /^---$/{f++}' "$1"; else cat "$1"; fi; }   # drop frontmatter only when present, keep later '---' lines
 copycheck() {   # prints changed lines that no allowed pattern explains
   [ -f "$2" ] || { echo "missing copy: $2"; return 1; }
   diff <(body "$1") "$2" | grep -E '^[<>]' \
@@ -275,7 +275,7 @@ git diff --name-only origin/main
 | F-1 | First command | `0`, no output: `skills/cross-review/`, `learn`, `discovery`, `github`, the other old folders and `skills/dev/LICENSE.txt` are byte-for-byte unchanged | PASS (control): `0` |
 | F-2 | Second command | `0`: `skills/team/` is unchanged except its preflight (T-2 covers the line) | PASS (control): `0` |
 | F-3 | Third command | A `license:` line that names the CodeRabbit throttling rule (adapted from fx/skills `fx-review`) beside the existing parts, and a `metadata.upstream` that keeps the three existing pins unchanged and appends one commit-pinned fx/skills URL ending `816328e…` (or its full SHA) for `fx-review`; `LICENSE.txt` unchanged (F-1) | FAIL on content: no output at baseline |
-| F-4 | `grep -c '^| `cross-review` |' README.md` and `git diff -U0 origin/main -- README.md \| grep -c '^@@'` | `1` (the row stays: the skill exists during the overlap) and `1` hunk, in the `dev` row, which now lists the review playbook (`grep -c 'review' ` on that row's playbook list is at least 1: `grep -E '^\| `dev` \|' README.md \| grep -cE 'discovery, spec, review\|spec, review'`) | FAIL on content: row present (`1`), hunks `0`, playbook list lacks review (`0`) |
+| F-4 | `` grep -c '^\| `cross-review` \|' README.md `` and `git diff -U0 origin/main -- README.md \| grep -c '^@@'` | `1` (the row stays: the skill exists during the overlap) and `1` hunk, in the `dev` row, which now lists the review playbook (the row's playbook list names review: `` grep -E '^\| `dev` \|' README.md \| grep -cE 'spec, review' ``) | FAIL on content: row present (`1`), hunks `0`, playbook list lacks review (`0`) |
 | F-5 | Third command's `grep -c 'MIT'` and the fx/skills pin for `learn` | The existing `3de675e…` and `4b1010d` pins are unchanged lines of text inside the new `upstream` value | NOT RUN until the field is edited |
 | F-6 | Fourth command: nothing else changed | Only `skills/dev/SKILL.md`; the six new references (`playbook-review.md`, `cross-review.md`, `cross-review-review-continuity.md`, `cross-review-codex.md`, `cross-review-claude.md`, `cross-review-coderabbit.md`); `skills/dev/references/{lifecycle,completion,host-adapters,dev-state,playbook-discovery,playbook-learn,team-preflight}.md`; `skills/dev/scripts/{cross-review,test-cross-review}.sh`; `skills/team/references/preflight.md`; `AGENTS.md` (Merge policy only); `README.md` (the `dev` row only); and `openspec/changes/feat-dev-cross-review/**` (or its archive path). No `skills/cross-review/*`, `skills/learn/*`, `skills/discovery/*`, `skills/github/*`, other `skills/team/*`, `skills/dev/scripts/dev-state*`, `skills/dev/scripts/test-dev-state*`, `skills/dev/scripts/eval-export.sh`, `REVIEW.md`, `.coderabbit.yaml`, `.github/*`, `scripts/*` | PASS (control): baseline lists only the change folder |
 
@@ -291,7 +291,7 @@ git diff --name-only origin/main
 | V-6 | `for f in scripts/*.sh skills/*/scripts/*.sh; do bash -n "$f" \|\| echo "SYNTAX $f"; done`, then `for t in scripts/test-*.sh skills/*/scripts/test-*.sh; do bash "$t" >/dev/null 2>&1 \|\| echo "TESTFAIL $t"; done` | Prints nothing: the copied suite is among the `skills/*/scripts/test-*.sh` run | PASS (control): prints nothing (the copied suite does not exist yet, so only S-4 is red) |
 | V-7 | `wc -l skills/dev/SKILL.md` | Under 500 | PASS (control): well under |
 | V-8 | `for f in skills/dev/references/{playbook-review,cross-review,cross-review-review-continuity,cross-review-codex,cross-review-claude,cross-review-coderabbit}.md; do head -1 "$f"; wc -l < "$f"; done` | No `---` on line 1; `cross-review.md` about the old body's 60 lines plus the callers block | FAIL: files absent |
-| V-9 | `grep -rniE '/ho[m]e/\|/va[r]/ho[m]e\|/User[s]/' skills/dev/references/{playbook-review,cross-review*}.md skills/dev/scripts/cross-review.sh openspec/changes/feat-dev-cross-review/specs/manual-checks.md` | No output: no home path or machine specific in new files | FAIL: grep error on missing files; this file prints nothing (control) |
+| V-9 | `grep -rniE '/ho[m]e/\|/va[r]/ho[m]e\|/User[s]/' skills/dev/references/{playbook-review,cross-review*}.md skills/dev/scripts/cross-review.sh openspec/changes/archive/feat-dev-cross-review/specs/manual-checks.md` | No output: no home path or machine specific in new files | FAIL: grep error on missing files; this file prints nothing (control) |
 
 ## Reading rules for the reviewer
 
