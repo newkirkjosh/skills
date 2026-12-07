@@ -49,7 +49,7 @@ Edit source checkouts, never copied installs, plugin caches or generated bundles
    | Lesson | Destination |
    |---|---|
    | Reusable skill decision or missing step | The skill or reference owning that decision |
-   | Verified project convention or review misunderstanding | That project’s designated instructions or review rules; `cross-review` owns convention learning |
+   | Verified project convention or review misunderstanding | That project’s designated instructions or review rules; `cross-review.md` owns convention learning |
    | Machine recipe, personal preference or private project fact | The existing machine, memory or project source, outside the public catalog |
    | Transient outage, run status or unverified suspicion | The run’s report; no permanent rule |
 
