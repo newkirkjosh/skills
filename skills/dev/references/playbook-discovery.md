@@ -25,7 +25,7 @@ The rows are exclusive: an incomplete review (including after `viability.md` cha
 
 If the project folder does not exist, create it at `<plans-dir>/<project-name>/` before Phase 0 begins. Project name is derived from the idea name, kebab-cased (e.g., "Habit Tracker" → `habit-tracker/`).
 
-**Not this skill:**
+**Not this playbook:**
 - Implementing a feature (use `/dev <feat-name>`)
 - Reviewing architecture of an existing project (ask `/dev` the structure question: investigation, or a change's design, reads `arch-review.md`)
 - Mid-project scope change (start at the relevant phase directly)

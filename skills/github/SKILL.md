@@ -1,6 +1,6 @@
 ---
 name: github
-description: "Explicit-use only — invoke when the user explicitly names this skill, or when an active explicitly invoked workflow calls it. GitHub service mechanics through gh and the REST and GraphQL APIs: issues, pull requests, checks and review threads with complete pagination, head-scoped evidence, bounded waits and writes verified by reading them back, plus the tested PR evidence helpers dev and team use before a guarded merge."
+description: "Explicit-use only — invoke when the user explicitly names this skill, or when an active explicitly invoked workflow calls it. GitHub service mechanics through gh and the REST and GraphQL APIs: issues, pull requests, checks and review threads with complete pagination, head-scoped evidence, bounded waits and writes verified by reading them back, plus the tested PR evidence helpers dev and its team playbook use before a guarded merge."
 license: MIT (PR evidence helper concepts adapted from fx/skills by Marian Rudzynski; see LICENSE.txt)
 metadata:
   type: reference
@@ -9,9 +9,9 @@ metadata:
 
 # GitHub
 
-How to carry out a GitHub operation correctly. What to do (scope, issue hierarchy, review policy, when to merge) belongs to the workflow in charge (`dev`, `team`) or the user's request, and to the repository's `AGENTS.md`; this skill never decides it.
+How to carry out a GitHub operation correctly. What to do (scope, issue hierarchy, review policy, when to merge) belongs to the workflow in charge (`dev`, including its `team` playbook) or the user's request, and to the repository's `AGENTS.md`; this skill never decides it.
 
-**Explicit use only.** It runs the operation it was asked for, reads the result back and stops. It never starts `dev` or `team`, never scaffolds a change folder or spec, and grants no merge permission. A standalone request ("edit issue #12's title", "list the open threads on #34") produces that operation and its readback, nothing more.
+**Explicit use only.** It runs the operation it was asked for, reads the result back and stops. It never starts `dev` or its `team` playbook, never scaffolds a change folder or spec, and grants no merge permission. A standalone request ("edit issue #12's title", "list the open threads on #34") produces that operation and its readback, nothing more.
 
 ## Step 1: Resolve the requested operation
 

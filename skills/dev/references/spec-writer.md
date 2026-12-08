@@ -47,7 +47,7 @@ For an archive instruction from `dev`, use Archive action below instead of setup
 | `sprint-contract.md` | Derived from `specs/stories.md` | Written by `dev` from the evaluator's report at Phase 3 — do not create during Phase 0 |
 | `issues.md` | Written by tracker integration (`linear` or `github`) | Do not create — leave absent at this stage |
 
-**Layers** come from the project, never from this skill: the layer names and their order in the repository's `AGENTS.md`, or the rules in `openspec/config.yaml` if it has them. If the project names no layers, ask the user once and suggest they add them to `AGENTS.md`.
+**Layers** come from the project, never from this reference: the layer names and their order in the repository's `AGENTS.md`, or the rules in `openspec/config.yaml` if it has them. If the project names no layers, ask the user once and suggest they add them to `AGENTS.md`.
 
 ## Step 3: Write proposal and stories
 

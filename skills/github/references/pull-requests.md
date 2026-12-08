@@ -12,7 +12,7 @@ Post a review result the caller supplies (for example a change folder's `cross-r
 
 Read the PR head SHA first. Collect every review thread (GraphQL `reviewThreads`, with `isResolved`, `isOutdated`, path, line and the first comment's author and database ID), every review body with its `commit.oid`, every issue comment, and the checks, each paginated to exhaustion. `pr-status.sh` does this collection for one pinned head; prefer it to ad-hoc queries. A failed or incomplete read is unknown, never a clean verdict. Zero threads does not prove a completed review: body-only findings and comments count, and each configured reviewer must have reported on this head. Read the head again after collection; if it moved, the collection is stale.
 
-Hand the findings, with their source URLs and the SHA they were made on, to the caller's triage (`cross-review`). Suggested patches are claims: the caller verifies each against current code before accepting it.
+Hand the findings, with their source URLs and the SHA they were made on, to the caller's triage (`dev`'s `cross-review.md` reference). Suggested patches are claims: the caller verifies each against current code before accepting it.
 
 ## Replying and resolving
 
