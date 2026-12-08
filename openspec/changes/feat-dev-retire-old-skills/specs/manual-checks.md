@@ -164,5 +164,5 @@ Expected: `fail=0`. Today passes. (The list's `grep -rn '<renamed-skill>'` is M5
 ```bash
 git diff --name-only 7698114 -- skills/dev
 ```
-Expected: a subset of `SKILL.md`, `references/completion.md`, `references/head-discipline.md`, `references/team-merge-gate.md`. Today passes (empty).
+Expected: a subset of `SKILL.md`, `references/completion.md`, `references/head-discipline.md`, `references/team-merge-gate.md`, plus five files whose only change is a self-reference to a retired skill (review pass 1): `references/playbook-review.md`, `playbook-team.md`, `playbook-learn.md`, `playbook-discovery.md`, `spec-writer.md`. Today passes (empty).
 Paper replay: `git diff 7698114 -- skills/dev` only removes the retired entry's wording and defines `team`. Routing, write scopes, gates and who may merge (only the `team` playbook, or the user asking) are as before.

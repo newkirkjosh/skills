@@ -104,7 +104,7 @@ When nothing is live and nothing more can start: stop the outstanding heartbeat,
 
 ## Gotchas
 
-- **Never hand one worker several changes.** One change per coordinator is the whole design; batching them into one `dev` run is the context blow-up this skill exists to avoid.
+- **Never hand one worker several changes.** One change per coordinator is the whole design; batching them into one `dev` run is the context blow-up this playbook exists to avoid.
 - **No `name` on Claude Code spawns.** With agent teams enabled, a named `Agent` call can start a teammate instead of a subagent, which completes and shuts down differently.
 - **`idle` is not done.** A worker that ended its turn mid-run looks exactly like one that finished; only the `TEAM:` line with the latest invocation number establishes a handoff. An explicit interim nested-role wait stays running under the existing idle limits.
 - **Never infer that a lock, a launch or a worker is gone.** An old lock, a `launching` record with no agent ID, or a worker the host doesn't show stopped is the user's to check.
