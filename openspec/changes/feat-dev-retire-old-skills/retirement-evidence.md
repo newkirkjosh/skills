@@ -33,4 +33,4 @@ Provenance: `dev`'s `metadata.upstream` already lists the `team` and `learn` pin
 
 ## Dependency of the design's step 2
 
-The owner's global instructions already point lesson records at `dev`'s `references/learn-inbox.md` and `/dev learn review` (read from the applied file on 2026-12-06), and the installed `dev` resolves to a main checkout at `7698114`.
+The dotfiles change that points lesson records at `dev` is merged and applied (checked 2026-12-06).
