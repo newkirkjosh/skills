@@ -13,3 +13,7 @@ Evaluator: fresh isolated evaluator (medium tier) on history-free head/base expo
 - [x] Story 4: an agent merges only under `dev`'s `team` playbook or when the user asks; both `dev` runner paths stay reserved and the deleted ones are gone; every other reservation and gate is unchanged; the gate still refuses the retired wording (M8 to M10).
 - [x] Story 5: the Testing list passes; `dev` edits are wording only, in four files (M11, M12).
 - [x] Also update: `AGENTS.md`, `README.md`, `REVIEW.md`, `skills/github/` and the four `skills/dev/` files are done; `.coderabbit.yaml`, `scripts/` and `.github/` name no retired skill and are unchanged.
+
+After the evaluation, review pass 1 led to a wording-only commit (`e93daec`, applied by the coordinator, `behavioral: no`) in five more `skills/dev/references/` files that still called a playbook or reference a skill. The coordinator re-ran the validator, the three check scripts and `test-dev-state.sh` (176 passed, 0 failed) on it.
+
+Cross-review: codex, 2 pass(es), converged at e93daec
