@@ -104,7 +104,7 @@ A stopped, stalled or held change is never restarted, nudged or reassigned.
 
 When nothing is live and nothing more can start: stop the outstanding heartbeat, remove the run lock, and report one row per change: feat-name, PR, `merged` / `merge-ready (<reason>)` / `blocked: <reason>` / `stalled` / `held: <reason>` / `not started: <why>`, each with its agent ID. Name the operations preflight couldn't prove (PR writes, tracker writes, merge rights), and the residual merge race when the repository doesn't require up-to-date branches.
 
-The report ends the run with Lessons at handoff (`references/lifecycle.md`): repeat every lesson statement the coordinators returned beside your own, then call `learn` in note mode.
+The report ends the run with Lessons at handoff (`references/lifecycle.md`): repeat every lesson statement the coordinators returned beside your own. That section alone decides whether and when to call `learn`.
 
 ## Gotchas
 
