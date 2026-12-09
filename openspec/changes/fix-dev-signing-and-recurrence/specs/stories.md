@@ -16,11 +16,10 @@ When my instructions allow unsigned commits on change branches and no branch rul
 When a `team` run will not sign commits, I want its preflight to skip the signing probe, so I can start it with the agent locked.
 
 ### Acceptance criteria
-- [ ] The probe runs when a branch rule requires signatures on a first-layer branch, whatever the user's instructions say.
-- [ ] The probe runs when `commit.gpgsign` is `true` and the instructions don't allow unsigned commits on every change branch in the request.
-- [ ] Otherwise the probe is skipped.
-- [ ] The supervisor gives the probe the branch-rule answer, whether unsigned commits are allowed on every one of those branches, and any named push fallback; the probe reads `commit.gpgsign` in its own worktree, and every boolean spelling counts.
-- [ ] Preflight reads signature rules for each change's first-layer branch name, before it exists, never for the probe branch, an unrelated one or a later layer that may never be created (the worker reads that one itself); rules that can't be determined count as requiring signatures, while a host saying the repository's plan has no branch rules means none.
+- [ ] The probe is skipped when the user's instructions allow unsigned commits on every change branch in the request.
+- [ ] Preflight enumerates no branches and looks up no per-branch rules to override that; a branch that still requires signatures is handled by the worker's own read, where a locked signer stops that change.
+- [ ] Otherwise the probe runs when the repository signs commits: `commit.gpgsign` is true in the probe's own worktree, in any boolean spelling, or a branch rule requires signatures.
+- [ ] The supervisor tells the probe whether that permission covers every change branch, and any named push fallback.
 
 ## Story 3
 When two consecutive review passes break the same rule's previous fix, I want the next fix to first consider removing or narrowing that mechanism, so I can stop spending passes on new cases for it.
