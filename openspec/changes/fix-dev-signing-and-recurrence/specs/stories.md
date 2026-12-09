@@ -7,7 +7,8 @@ When my instructions allow unsigned commits on change branches and no branch rul
 - [ ] Without such an instruction, or with a branch rule that requires signatures, a signing or SSH-agent failure still stops the run.
 - [ ] With the instruction, every commit-creating step on the change's branches (merge commits included) is unsigned; none on the default branch is.
 - [ ] A push transport other than the configured one is used only when the user's instructions name it.
-- [ ] A named fallback is the exception to the stop: a push that fails with an agent error is retried through it, in the run and in `team` preflight, and the run carries on only if it succeeds.
+- [ ] A named fallback is the exception to the stop: a push that fails with an agent error is retried through it, and the run carries on only if it succeeds; `team` preflight accepts it only as a dry run of a `git push` command against the probe ref, and runs no other kind.
+- [ ] A branch rule that requires signatures makes the run sign those commits, even with `commit.gpgsign` off.
 - [ ] No other text under `skills/` contradicts this rule.
 
 ## Story 2
@@ -17,7 +18,7 @@ When a `team` run will not sign commits, I want its preflight to skip the signin
 - [ ] The probe runs when a branch rule requires signatures, whatever the user's instructions say.
 - [ ] The probe runs when `commit.gpgsign` is `true` and the instructions don't allow unsigned change-branch commits.
 - [ ] Otherwise the probe is skipped.
-- [ ] Signature rules are read for the change branches' own names, before those branches exist, never for the probe branch or an unrelated one; a failed read counts as requiring signatures.
+- [ ] Signature rules are read for the change branches' own names, before those branches exist, never for the probe branch or an unrelated one; rules that can't be determined count as requiring signatures, while a host saying the repository's plan has no branch rules means none.
 
 ## Story 3
 When two consecutive review passes break the same rule's previous fix, I want the next fix to first consider removing or narrowing that mechanism, so I can stop spending passes on new cases for it.
