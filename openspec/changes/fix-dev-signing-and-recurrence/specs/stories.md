@@ -17,9 +17,9 @@ When a `team` run will not sign commits, I want its preflight to skip the signin
 
 ### Acceptance criteria
 - [ ] The probe runs when a branch rule requires signatures, whatever the user's instructions say.
-- [ ] The probe runs when `commit.gpgsign` is `true` and the instructions don't allow unsigned change-branch commits.
+- [ ] The probe runs when `commit.gpgsign` is `true` and the instructions don't allow unsigned commits on every change branch in the request.
 - [ ] Otherwise the probe is skipped.
-- [ ] The supervisor gives the probe the branch-rule answer and the user's signing and push instructions; the probe reads `commit.gpgsign` in its own worktree, and every boolean spelling counts.
+- [ ] The supervisor gives the probe the branch-rule answer, whether unsigned commits are allowed on every one of those branches, and any named push fallback; the probe reads `commit.gpgsign` in its own worktree, and every boolean spelling counts.
 - [ ] Signature rules are read for the change branches' own names, before those branches exist, never for the probe branch or an unrelated one; rules that can't be determined count as requiring signatures, while a host saying the repository's plan has no branch rules means none.
 
 ## Story 3
