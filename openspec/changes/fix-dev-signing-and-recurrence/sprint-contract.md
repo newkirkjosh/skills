@@ -4,7 +4,7 @@
 **Derived from:** specs/stories.md
 
 ## :catalog
-Evaluated at: 506475025a2e72b59ed91e9c9255a7ea80e14fb5
+Evaluated at: dc2594f2c5ca08a2d676d06216f69f9edac54731
 Evaluator: fresh Claude subagent on history-free exports, VERDICT: PASS.
 No test author: docs-only change with no mechanically checkable behaviour, so each item is a manual reading check by the evaluator.
 
@@ -19,14 +19,17 @@ No test author: docs-only change with no mechanically checkable behaviour, so ea
 - [x] The preflight signing probe runs when a branch rule requires signatures, whatever the instructions say.
 - [x] It runs when `commit.gpgsign` is `true` and the instructions don't allow unsigned commits.
 - [x] It is skipped otherwise.
+- [x] Signature rules are read for the change branches' own names before they exist, never the probe branch; the named rulesets read returned `[]` for nonexistent branch names.
+- [x] A failed rules read counts as requiring signatures (a bad repository read exits 1).
+- [x] A run that won't sign passes preflight with the agent locked, given a named push fallback if the agent also serves push.
 - [x] When the later of two consecutive passes breaks the earlier one's fix, the next fix batch first considers removing or narrowing the mechanism.
 - [x] The choice and reason go in the ledger, and another case stays allowed with a stated reason.
 - [x] The finding is still fixed, convergence still needs no open blocker, and the pass limit is unchanged.
 
-Evaluator's runs at 5064750: validator (5 skills), description, reference and privacy checks clean; a failing signer made plain `commit` and `commit-tree -S` fail while both unsigned forms succeeded. Bundled script suites were not rerun (no script changed).
+Evaluator's runs at dc2594f: the same checks, plus both named GitHub rule reads as written. Earlier at 5064750: validator (5 skills), description, reference and privacy checks clean; a failing signer made plain `commit` and `commit-tree -S` fail while both unsigned forms succeeded. Bundled script suites were not rerun (no script changed).
 
 Earlier evaluator's runs at 91516c5 (same scripts): `bash -n` clean; `test-cross-review.sh` 111/0, `test-eval-export.sh` 12/0, `test-dev-state.sh`, `test-check-refs.sh`, `test-install.sh` and `test-pr-evidence.sh` passed. `verify-change/scripts/test-scripts.sh` 97/5: the same five `web:` cases fail on the base export, and this change doesn't touch `verify-change`.
 
 Not run: a live session invoking the changed `dev` rules (it would make live writes).
 
-Noted, not a contract item: neither rule says how to check that a branch rule requires signatures, or what to do when the rules can't be read.
+Noted, not contract items: the push fallback covers push only, so a locked SSH agent can still fail a `git fetch` over SSH; and whether a non-admin gets a failure or an empty list from the classic-protection read is unverified.
