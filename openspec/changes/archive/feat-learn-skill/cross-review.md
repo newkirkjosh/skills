@@ -1,14 +1,15 @@
 # Cross-review
 
-reviewer=codex mode=change base=origin/main merge_base=7107df1dd62858c2f5b170a5efd0c0c8ec4fd29c head=e10f40faea0f8edc9634519862c335f06338ec24
+reviewer=codex mode=change base=origin/main merge_base=93b07db2b9f13a6d85c0c6869d723fc53406cd85 head=7acdfd60a808fdb8312a01d64c4130bb18337f4c
 
-Pass 2 of 2:
+Pass 2 of 2 (after main was merged in):
 
-> No blocking findings. Verified that final-message-only hosts skip lesson recording and that `/dev learn` redirects without checking for an interrupted sync. The skill reference check passed.
+> No blocking findings. Verified that `/dev learn` bypasses the interrupted-sync check, the handoff rule requires delivery before loading `learn`, and team step 6 defers to that rule. The worker prompt preserves the incoming signing and push-fallback rules; reference, description, and diff checks passed.
 
-Pass 1 found two blockers, both fixed in e10f40f:
+Pass 1 of this round (head 07888e9) found one blocker, fixed in 7acdfd6:
 
-- On a host that delivers only the final message, `learn` could write before the user saw the result. Where nothing can reach the user first, `learn` is now not called and the lessons are reported as unrecorded.
-- An interrupted sync could stop `/dev learn` before its redirect. Route 1 now checks nothing for it.
+- Team step 6 told the supervisor to call `learn` without the condition that the report has reached the user. Step 6 now only repeats the statements and leaves the call to Lessons at handoff.
+
+An earlier round on the pre-sync base (7107df1) converged at e10f40f after two blockers, both fixed: a headless host writing before the user saw the result, and an interrupted sync suppressing the `/dev learn` redirect.
 
 The design was reviewed separately (Codex, 15 passes) before implementation.

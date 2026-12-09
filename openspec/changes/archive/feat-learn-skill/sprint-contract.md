@@ -4,10 +4,10 @@
 **Derived from:** specs/stories.md
 
 ## :catalog
-Evaluated at: e10f40faea0f8edc9634519862c335f06338ec24
-Evaluator: fresh isolated evaluator (medium tier) on history-free head and base exports. All six skills validate; `check-descriptions.sh`, `check-refs.sh`, `bash -n` and `check-private.sh` (on a git-indexed copy) pass; cross-review 111/0, dev-state 176/0, eval-export 12/0, check-refs, install and pr-evidence tests pass; the `verify-change` suite was not rerun there because that skill is identical to the base. Agent behaviour was checked by replay and trace of the delivered text against a disposable inbox. VERDICT: PASS.
+Evaluated at: 7acdfd60a808fdb8312a01d64c4130bb18337f4c
+Evaluator: fresh isolated evaluator (medium tier) on history-free head and base exports, run after main was merged in (base 93b07db). All six skills validate; `check-descriptions.sh`, `check-refs.sh`, `bash -n`, `check-private.sh` (on a git-indexed copy) and a gitleaks scan of the export pass; cross-review 111/0, eval-export 12/0, `verify-change` 102/0, check-refs, install and pr-evidence tests pass; `test-dev-state.sh` printed 100/0 there and then hung to the timeout, the same on the base export (the coordinator's own run in the worktree passed it). Agent behaviour was checked by replay and trace of the delivered text against a disposable inbox. VERDICT: PASS.
 
-Earlier runs: at aaf627b FAIL on two items (the mid-sync guard lost in the move, and a team story broader than the approved design), fixed in 084391e; at 084391e PASS (every script test, `verify-change` 102/0), before the review fixes in e10f40f.
+Earlier runs: at 07888e9 (the sync merge) PASS; at e10f40f PASS before the sync; at aaf627b FAIL on two items (the mid-sync guard lost in the move, and a team story broader than the approved design), fixed in 084391e; at 084391e PASS (every script test, `verify-change` 102/0), before the review fixes in e10f40f.
 
 Coordinator's own check, not the evaluator's: two read-only Claude sessions on the worktree copy gave the `/dev learn` pointer with nothing loaded or written, and ran a workflow's `review` request as note mode only. No live `dev` or `team` handoff has recorded a lesson; that needs the skill installed after merge.
 
@@ -17,4 +17,4 @@ Coordinator's own check, not the evaluator's: two read-only Claude sessions on t
 - [x] Story 4: a calling workflow gets note mode only, and `learn`'s rules end at its report.
 - [x] Also update: `dev/SKILL.md`, `cross-review.md` callers line, `README.md`, license and pin, name greps; no fixture lists skills; `learn` is not a reserved command name.
 
-Cross-review: codex, 2 pass(es), converged at e10f40f
+Cross-review: codex, 2 pass(es), converged at 7acdfd6
