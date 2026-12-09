@@ -7,7 +7,7 @@ When my instructions allow unsigned commits on change branches and no branch rul
 - [ ] Without such an instruction, or with a branch rule that requires signatures, a signing or SSH-agent failure still stops the run.
 - [ ] With the instruction, every commit-creating step on the change's branches (merge commits included) is unsigned; none on the default branch is.
 - [ ] A push transport other than the configured one is used only when the user's instructions name it.
-- [ ] A named fallback is the exception to the stop: a push that fails with an agent error is retried through it, and the run carries on only if it succeeds; `team` preflight accepts it only as a dry run of a `git push` command against the probe ref, and runs no other kind.
+- [ ] A named fallback is the exception to the stop: the same push that failed with an agent error (same refs and operation) is retried through it, a fallback that can't express that push is not run, and the run carries on only if it succeeds; `team` preflight accepts it only as a dry run of a `git push` command against the probe ref, and runs no other kind.
 - [ ] A branch rule that requires signatures makes the run sign those commits, even with `commit.gpgsign` off.
 - [ ] No other text under `skills/` contradicts this rule.
 
