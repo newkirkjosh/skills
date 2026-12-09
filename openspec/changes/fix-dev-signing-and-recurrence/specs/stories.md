@@ -1,0 +1,25 @@
+# Specs: Allow user-authorized unsigned change commits and narrow a recurring rule
+
+## Story 1
+When my instructions allow unsigned commits on change branches and no branch rule requires signatures, I want a `dev` run to commit unsigned from the start, so I can leave it running while the signing agent is locked.
+
+### Acceptance criteria
+- [ ] Without such an instruction, or with a branch rule that requires signatures, a signing or SSH-agent failure still stops the run.
+- [ ] With the instruction, every commit-creating step on the change's branches (merge commits included) is unsigned; none on the default branch is.
+- [ ] A push transport other than the configured one is used only when the user's instructions name it.
+- [ ] No other text under `skills/` contradicts this rule.
+
+## Story 2
+When a `team` run will not sign commits, I want its preflight to skip the signing probe, so I can start it with the agent locked.
+
+### Acceptance criteria
+- [ ] The probe runs when a branch rule requires signatures, whatever the user's instructions say.
+- [ ] The probe runs when `commit.gpgsign` is `true` and the instructions don't allow unsigned change-branch commits.
+- [ ] Otherwise the probe is skipped.
+
+## Story 3
+When two consecutive review passes break the same rule's previous fix, I want the next fix to first consider removing or narrowing that mechanism, so I can stop spending passes on new cases for it.
+
+### Acceptance criteria
+- [ ] The choice and its reason are recorded in the review ledger; adding another case stays allowed with a stated reason.
+- [ ] The finding is still fixed, the round still converges only with no blocker left, and the pass limit is unchanged.
