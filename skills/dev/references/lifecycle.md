@@ -105,7 +105,7 @@ The last step of each invocation that ends at Phase 5 (`merge-ready` or `blocked
 
 **Who records.**
 - **A `team` coordinator** only puts its statements in its handoff, above the `TEAM:` line, each in one handoff only. It doesn't load `learn` or touch the learning inbox, not even for a correction-time write other instructions ask for: its capture adds text and no tool call. It states no lesson for a correction its brief or prompt carried; that one is the supervisor's, which saw it first.
-- **The session that reports to the user** (a `dev` run the user started, or the `team` supervisor) first gives its full result and every lesson statement, its own and its coordinators', then calls `learn` in note mode, then ends with the outcome in one line and the record names.
+- **The session that reports to the user** (a `dev` run the user started, or the `team` supervisor) first gives its full result and every lesson statement, its own and its coordinators', then calls `learn` in note mode, then ends with the outcome in one line and the record names. Where only the final message is delivered (a headless session), that message repeats the full result and the statements.
 
 **It never changes a result.** The call comes after every gate is decided and the result is reported. A `learn` that can't be loaded, a missing or refused inbox, or a denied or failed write is one closing line: the user already has the statements and can run `/learn note`.
 

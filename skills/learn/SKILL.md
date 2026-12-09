@@ -70,7 +70,7 @@ Edit source checkouts, never copied installs, plugin caches or generated bundles
 
 ## Step 4: Prepare an isolated edit
 
-1. Follow the owning repository’s worktree rules. In this catalog, create a worktree from the default branch for a new learning, or use the change’s explicitly selected worktree.
+1. Follow the owning repository’s worktree rules. In this catalog, create a worktree from the default branch for a new learning, or use the change’s explicitly selected worktree. Before editing a selected change worktree, check the change isn't mid-sync: no merge in progress in any existing worktree of its branches (`git rev-parse -q --verify MERGE_HEAD`), and no record without its `handed-off` line in `<common git dir>/team/changes/<feat-name>/sync-progress`, `dev`'s sync journal. Either one: report it and stop, writing nothing and recreating no worktree. A learning edit never changes that change's lifecycle state (its change folder, contract, issues or PR).
 2. Read the target file and the references/callers that govern the same decision before changing it.
 3. Preserve unrelated dirty work. Use a fresh worktree instead of resetting, stashing or mixing it into the learning. If the requested change depends on dirty work whose ownership is unclear, stop that edit and explain the dependency.
 

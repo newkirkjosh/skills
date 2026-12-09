@@ -25,7 +25,7 @@ When a `dev` lifecycle run reaches its handoff and showed a correction to a cata
 When `/dev team` runs several changes, I want their lessons recorded too, so unattended runs teach the catalog without stalling a change.
 
 ### Acceptance criteria
-- [ ] A coordinator states each lesson it saw itself (not one its brief carried) in its handoff, above the `TEAM:` line, which stays last; it loads no `learn` and never touches the inbox, so the capture adds no tool call to a worker.
+- [ ] A coordinator whose invocation ends at Phase 5 or Phase 6 states each lesson it saw itself (not one its brief carried) in its handoff, above the `TEAM:` line (earlier stops capture nothing, as the design says), which stays last; it loads no `learn` and never touches the inbox, so the capture adds no tool call to a worker.
 - [ ] The supervisor's final report repeats every statement its coordinators returned, then records them and its own through `learn`.
 - [ ] No capture step turns a result into `BLOCKED` or holds a change.
 
