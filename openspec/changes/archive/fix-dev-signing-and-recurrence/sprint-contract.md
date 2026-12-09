@@ -6,7 +6,7 @@
 ## :catalog
 Evaluated at: 677a13effb04da73389aeb3e6929ecf8b86793fc
 Evaluator: fresh Claude subagent on history-free exports, VERDICT: PASS.
-Cross-review: codex, 12 pass(es), converged at de49dd3
+Cross-review: codex, 15 pass(es), converged at 0230f1d
 No test author: docs-only change with no mechanically checkable behaviour, so each item is a manual reading check by the evaluator.
 
 - [x] Without the user's instruction, or with a branch rule requiring signatures, a signing or SSH-agent failure stops the run.
