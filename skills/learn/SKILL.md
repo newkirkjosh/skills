@@ -127,7 +127,7 @@ When a workflow calls this mode with lesson statements, the steps above apply wi
 - **One record per statement,** and no other change: no catalog edit, worktree, commit or PR.
 - **Ask no question.** Leave a field that neither the statement nor the conversation shows empty, or write `unestablished` for a cause. Only the user's own `/learn note` asks for a missing observation.
 - **Once per event.** Skip an event this session already recorded, at an earlier handoff or by the direct write the global instructions make at correction time. Your own context identifies the event; don't compare records to decide it. The same mistake happening again is a new event, written with `Related`.
-- **Report and return.** Name the records, or say why nothing was written; never work around a refused inbox or a failed write. This skill's rules end there.
+- **Report and return.** Name each record with the statement it holds (its skill and decision), and name each statement not written with the reason, so a partial batch shows what to retry; never work around a refused inbox or a failed write. This skill's rules end there.
 
 **Result:** one `open` record (one per statement when called), or a stated reason nothing was written.
 
