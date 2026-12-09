@@ -13,7 +13,7 @@ No test author: docs-only change with no mechanically checkable behaviour, so ea
 - [x] Another push transport is used only when the user's instructions name it.
 - [x] A named fallback only publishes: a non-forced change-branch push is retried with the same refs; deletes and other pushes stop; the run carries on only on success.
 - [x] `team` preflight runs a fallback only as a dry run of a `git push` command against the probe ref, and no other kind.
-- [x] A signature-requiring rule makes the run sign even with `commit.gpgsign` off. Probed with a throwaway SSH key.
+- [x] A signature-requiring rule makes the run sign even with `commit.gpgsign` off. Probed with a failing signer: signing was attempted.
 - [x] The preflight signing probe is skipped when unsigned commits are allowed on every change branch in the request.
 - [x] Preflight enumerates no branches to override that; a branch that still requires signatures is the worker's own read.
 - [x] Otherwise it runs when the repository signs commits: `commit.gpgsign` true in the probe's worktree (any boolean spelling), or a branch rule requires signatures.
