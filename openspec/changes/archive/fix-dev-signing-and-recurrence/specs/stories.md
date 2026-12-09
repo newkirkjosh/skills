@@ -16,8 +16,8 @@ When my instructions allow unsigned commits on change branches and no branch rul
 When a `team` run will not sign commits, I want its preflight to skip the signing probe, so I can start it with the agent locked.
 
 ### Acceptance criteria
-- [ ] The probe is skipped when the user's instructions allow unsigned commits on every change branch in the request and the default branch requires no signatures.
-- [ ] Preflight enumerates no branches and looks up no per-branch rules to override that; a branch that still requires signatures is handled by the worker's own read, where a locked signer stops that change.
+- [ ] The probe is skipped when the user's instructions allow unsigned commits on every change branch in the request.
+- [ ] Preflight looks up no rules to override that; a change that must still sign (a rule on its branch or the default branch) is handled by the worker's own read, where a locked signer stops that change.
 - [ ] Otherwise the probe runs when the repository signs commits: `commit.gpgsign` is true in the probe's own worktree, in any boolean spelling, or a branch rule requires signatures.
 - [ ] The supervisor tells the probe whether that permission covers every change branch, and any named push fallback.
 
