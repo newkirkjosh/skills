@@ -17,6 +17,7 @@ When a `team` run will not sign commits, I want its preflight to skip the signin
 - [ ] The probe runs when a branch rule requires signatures, whatever the user's instructions say.
 - [ ] The probe runs when `commit.gpgsign` is `true` and the instructions don't allow unsigned change-branch commits.
 - [ ] Otherwise the probe is skipped.
+- [ ] Signature rules are read for the change branches' own names, before those branches exist, never for the probe branch or an unrelated one; a failed read counts as requiring signatures.
 
 ## Story 3
 When two consecutive review passes break the same rule's previous fix, I want the next fix to first consider removing or narrowing that mechanism, so I can stop spending passes on new cases for it.
