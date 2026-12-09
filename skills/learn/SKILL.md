@@ -1,20 +1,30 @@
+---
+name: learn
+description: "Explicit-use only — invoke when the user explicitly names this skill, or when an active explicitly invoked workflow calls it. Turns demonstrated corrections into small, verified skill catalog improvements left as an isolated diff; note mode records one lesson in a private inbox without editing, and review mode applies recorded lessons as an approved batch. A calling workflow gets note mode only."
+license: MIT (learning-loop concept adapted from fx/skills by Marian Rudzynski; see LICENSE.txt)
+metadata:
+  upstream: "https://github.com/fx/skills/tree/178c4d625c761513f5b7c3b19973e547178a8586/skills/learn"
+---
+
 # Learn
 
-**Write scope:** the default mode makes targeted edits to the owning catalog only in an isolated edit worktree (Step 4), plus local validation; note mode writes exactly one new record in the inbox the global instructions name (`references/learn-inbox.md`) and nothing else, with no worktree, commit or PR; review mode writes records only in its **Record** step and catalog edits only in one worktree per catalog, both only after approval. In the default and review modes, an edit outside the owning catalog (a project's instructions, the user's memory) is made only when the user's request authorizes that destination (Step 3.3; Review mode step 4), and review mode's Record step closes such a lesson with evidence read from it. Commit, push, PR and install need separate authority from the user's request. This session is not a `dev` coordinator: no Scope Brief, change folder, lifecycle worktree or role spawns. The terminal report is Step 7's diff and report (or the evidenced no-op), note mode's record name (or why nothing was written), or review mode's hand-off: the ranked summary, one diff per catalog edited and the inbox changes.
+**Write scope:** the default mode makes targeted edits to the owning catalog only in an isolated edit worktree (Step 4), plus local validation; note mode writes exactly one new record (one per lesson statement when a workflow calls it) in the inbox the global instructions name (`references/inbox.md`) and nothing else, with no worktree, commit or PR; review mode writes records only in its **Record** step and catalog edits only in one worktree per catalog, both only after approval. In the default and review modes, an edit outside the owning catalog (a project's instructions, the user's memory) is made only when the user's request authorizes that destination (Step 3.3; Review mode step 4), and review mode's Record step closes such a lesson with evidence read from it. Commit, push, PR and install need separate authority from the user's request. A run the user invoked is not a `dev` coordinator: no Scope Brief, change folder, lifecycle worktree or role spawns. The terminal report is Step 7's diff and report (or the evidenced no-op), note mode's record names (or why nothing was written), or review mode's hand-off: the ranked summary, one diff per catalog edited and the inbox changes.
 
 Turn a demonstrated correction from the current conversation into a targeted skill improvement. Follow the steps in order. A plausible lesson without evidence stays a proposal.
 
-**Explicit use only.** This invocation authorizes targeted catalog edits and local validation. It ends at the diff and report. Commit, push, PR, install and writes outside the owning catalog require authority from the user’s request; this playbook supplies none on its own. Later requests do not inherit this workflow.
+**Explicit use only.** This invocation authorizes targeted catalog edits and local validation. It ends at the diff and report. Commit, push, PR, install and writes outside the owning catalog require authority from the user’s request; this skill supplies none on its own. Its rules end at its report: later requests do not inherit this workflow. No step here changes real hardware or system state (a device write, a root-only command, a write to a live external service) without the user's approval; mark such a check NOT RUN.
 
 ## Choose the mode
 
 | Request | Mode |
 |---|---|
-| `/dev learn note` (record a lesson, no edit) | Note: see Note mode |
-| `/dev learn review` (review recorded lessons) | Review: see Review mode |
-| A correction, or anything else, including "learn from these corrections" | Default: Steps 1-7 below, no inbox read or write |
+| `/learn note` (record a lesson, no edit) | Note: see Note mode |
+| `/learn review` (review recorded lessons) | Review: read `references/review.md` and follow it |
+| `/learn` with a correction, or anything else, including "learn from these corrections" | Default: Steps 1-7 below, no inbox read or write |
 
-An ambiguous request is the default flow, never review. Note and review load `references/learn-inbox.md` first. Neither starts on its own: a reminder may suggest the user run review, nothing more.
+An ambiguous request is the default flow, never review. Note and review load `references/inbox.md` first. Neither starts on its own: note runs when the user asks or a workflow calls it, and a reminder may suggest the user run review, nothing more.
+
+**A calling workflow gets note mode only,** whatever it passes; default and review modes need the user's own invocation. The call adds only the inbox records to the caller's authority.
 
 ## Step 1: Locate the source catalog
 
@@ -49,7 +59,7 @@ Edit source checkouts, never copied installs, plugin caches or generated bundles
    | Lesson | Destination |
    |---|---|
    | Reusable skill decision or missing step | The skill or reference owning that decision |
-   | Verified project convention or review misunderstanding | That project’s designated instructions or review rules; `cross-review.md` owns convention learning |
+   | Verified project convention or review misunderstanding | That project’s designated instructions or review rules; `dev`'s `cross-review.md` owns convention learning |
    | Machine recipe, personal preference or private project fact | The existing machine, memory or project source, outside the public catalog |
    | Transient outage, run status or unverified suspicion | The run’s report; no permanent rule |
 
@@ -107,35 +117,27 @@ New prerequisites must reflect verified capabilities, not a remembered tool name
 
 Record one lesson for later batch review. This mode edits no catalog and creates no worktree, commit or PR.
 
-1. Read `references/learn-inbox.md`. Resolve the inbox it describes. If none is named or it lies inside a catalog or public repository, report that and write nothing.
+1. Read `references/inbox.md`. Resolve the inbox it describes. If none is named or it lies inside a catalog or public repository, report that and write nothing.
 2. Fill the record from the conversation using Step 2's fields and rule. Name the owning skill and decision from what the conversation shows; do not run Step 1. If there is no demonstrated observation or outcome ("the skill seemed odd"), ask for it; if the user has none, write nothing. If only the cause is missing, write the record with Cause `unestablished`.
 3. Check the inbox for an open record on the same skill and decision. Write the new record anyway and cite the earlier one in `Related`.
 4. Write exactly one new file, then report its name.
 
-**Result:** one `open` record, or a stated reason nothing was written.
+When a workflow calls this mode with lesson statements, the steps above apply with these differences:
 
-## Review mode
+- **One record per statement,** and no other change: no catalog edit, worktree, commit or PR.
+- **Ask no question.** Leave a field that neither the statement nor the conversation shows empty, or write `unestablished` for a cause. Only the user's own `/learn note` asks for a missing observation.
+- **Once per event.** Skip an event this session already recorded, at an earlier handoff or by the direct write the global instructions make at correction time. Your own context identifies the event; don't compare records to decide it. The same mistake happening again is a new event, written with `Related`.
+- **Report and return.** Name the records, or say why nothing was written; never work around a refused inbox or a failed write. This skill's rules end there.
 
-Examine recorded lessons as a batch and apply the approved set in one worktree. Steps 1-7 keep their rules; this mode sequences them.
-
-1. **Load.** Read `references/learn-inbox.md` and every `open` and `applied` record. Skip `shipped` and `closed`. If none, report nothing to review and stop.
-2. **Reconcile applied records** with the status table: resolve each record's skill to its owning catalog (Step 1), check the record in the table's order, and compute its proposed move to `shipped` or back to `open`, quoting the evidence. First check every listed change in `Applied` (each edited text present, or removed text or file absent; see `learn-inbox.md`) on that catalog's default branch after a fetch: if every one holds, the record is `shipped` regardless of its worktree or PR (the default branch wins over an open PR). A partial landing is not `shipped`: name each missing change in the summary. Only if any does not hold, find the PR (recorded, or by the recorded branch): if one exists, its state decides and the worktree is not consulted (open and holding every listed change leaves it `applied`; closed, merged, or open without every listed change reopens it). If no PR exists, the worktree decides: present and holding every listed change leaves it `applied`; confirmed gone (`git worktree list` no longer shows it and the path does not exist) or missing any listed change reopens it. Check each listed change in the PR's head or the worktree's own files, never borrowing a default-branch hold: a PR or worktree that removes a change already on the default branch does not hold it. Leave a still-live one `applied`. An `applied` record is unverifiable when its `Applied` field is empty or incomplete (no file-and-change entry at all, or a listed file without its recorded change), or an access failure (fetch fails, `gh` unreachable, permission error) stops a check; a worktree confirmed gone is not an access failure. Report it in the summary with the question (return it to `open`, or supply the missing reference); never guess. Investigation may fetch remotes and read PRs; "write nothing" means no record or catalog writes. Every proposed record change goes in the summary of the **Summarize and ask** step and is written only in the **Record** step, after approval (no answer means nothing is written).
-3. **Group** open records, including records reconcile proposes to reopen on evidence (they join this review's grouping and investigation as `open`), by owning skill and decision, not by date or file name. A record without a demonstrated cause joins its group as unestablished or stands alone.
-4. **Investigate each group.** First run Step 1 for every group: resolve the lesson's skill to its owning catalog and source. One apply batch covers one catalog; lessons owned by another catalog are proposed as a separate batch to be applied in that catalog's worktree, never edited in this one. Then run Steps 2 and 3: establish cause from the records' Evidence, route by the Step 3 table, and search for duplicates and in-flight fixes. Order by recurrence and severity: recurrence ranks, it never proves. A group with no demonstrated cause gets no proposed edit; the summary says what to watch for next time. A record routed outside the catalog (project convention, personal preference) gets a proposal for its destination, edited only if the request authorizes it. Propose closing a record only on the table's evidence; non-recurrence is not evidence. Propose `Related` updates the same way. When Step 3 finds a fix pending in another open change, propose setting `Pending` to that change or PR reference; the record stays `open`. These are proposals: nothing is written yet.
-5. **Summarize and ask.** Before any worktree, edit or record write, show the patterns, the skills with the most open lessons, every proposed record change (moves from the **Reconcile applied records** step, reopenings, answers to unverifiable-record questions, closures with their evidence, `Related` and `Pending` updates), and a numbered, ranked list of proposed edits grouped by catalog, each with its evidence, its records and its Step 5.1 answer: the check and the test that fails on the mistake, or instruction text with the reason no check applies. Stop for approval. No answer means no edit and no record write. Only approved items proceed; the rest stay unchanged.
-6. **Apply.** Apply one batch per catalog, one after another after approval, each in its own worktree created from that catalog's default branch (Step 4); a batch the user did not approve leaves its records unchanged. Make the approved edits (Step 5), each with exactly the remedy approved in the summary; if Step 5.1 now gives a different answer, stop that edit and ask again. Run Step 6 for each edit: its originating records and a nearby valid case. If the approved set holds only record changes and no catalog edits, create no worktree and go to the next step.
-7. **Record.** This is the only step that writes records. Write every approved record change: reconcile moves (including `applied` to `shipped`), reopenings (the reason goes on one `Reopened:` line after the existing `Applied` entries, never replacing them or written as an entry), answers to unverifiable-record questions (a record returned to `open` is grouped in the next review, not this one), closures (evidence in `Closed`), and `Related` and `Pending` updates. Move each record covered by this run's own catalog edits to `applied`, writing repository and branch, worktree path or PR, and every file of the approved remedy with its own recorded change, one indented `` - `<file>`: `<change>` `` line per change as `learn-inbox.md` shows (a guard and its test are two entries; a file with several changes gets one line for each). When the record already lists entries (a reopened partial landing), keep every entry of the original remedy that is still required and add the new edit beside them; drop or replace an entry only when the approved remedy explicitly supersedes it. This run's own edits never move a record to `shipped`. A lesson whose authorized fix landed outside the catalog (project instructions, the user's memory) never becomes `applied`: close it here, with evidence from reading that destination in `Closed`, under the same approval.
-8. **Hand off** as Step 7 does: one diff per catalog edited and a report, plus the inbox changes. Commit, push and PR need separate authority; opening a PR does not make a record `shipped`.
-
-**Result:** a ranked summary, one reviewable diff per catalog edited, and records whose statuses match checked evidence. End this invocation here.
+**Result:** one `open` record (one per statement when called), or a stated reason nothing was written.
 
 ## Example: An underspecified learning procedure
 
-Request: “/dev learn: the skill lists principles but leaves the agent guessing what to do next.”
+Request: “/learn: the skill lists principles but leaves the agent guessing what to do next.”
 
 1. Resolve the loaded skill to its source catalog and read its authoring instructions.
 2. Record the observed ambiguity, the missing sequence, the requested ordered procedure and the user’s correction as evidence.
-3. Choose `dev`'s `references/playbook-learn.md` as the owner. Check whether that rewrite already exists or is pending.
+3. Choose this skill's `SKILL.md` as the owner. Check whether that rewrite already exists or is pending.
 4. Prepare an isolated worktree and read the current procedure.
 5. Rewrite it as ordered actions with a result at each step, preserving source discovery, privacy and authorization boundaries.
 6. Replay this request through the new sequence. As a counterexample, replay a correction already fixed in an open PR: it must produce an evidenced no-op instead of another edit.

@@ -1,6 +1,6 @@
 # Shared lifecycle
 
-Read from the top whenever `playbook-change.md`, `playbook-bug-fix.md` or `playbook-pickup.md` calls this file. Routing in `../SKILL.md` has already performed the interrupted-sync read check. This file owns entry detection and Phases 1–6; only lifecycle runs inherit its writes. Phase 0 lives in `playbook-change.md`.
+Read from the top whenever `playbook-change.md`, `playbook-bug-fix.md` or `playbook-pickup.md` calls this file. Routing in `../SKILL.md` has already performed the interrupted-sync read check. This file owns entry detection and Phases 1–6; only lifecycle runs inherit its writes, the lesson record in Lessons at handoff included. Phase 0 lives in `playbook-change.md`.
 
 ## Entry detection
 
@@ -82,6 +82,8 @@ Read `completion.md` and follow it: local review coverage, publish and link the 
 - `blocked`: report the failed or missing gates and stop.
 - **Re-evaluation**, when a hosted or CI fix changes behavior: send the fix list to a fresh implementer, commit, then run a **fresh** evaluator as in Phase 3 and update the contract in place at `openspec/changes/archive/<feat-name>/sprint-contract.md` (the folder never moves back). Review the delta with `cross-review.md`, refresh the `Cross-review:` line and the change folder's `cross-review.md` from it, classify the new commits, and resume completion at its step 2, which pushes once. If that evaluator fails or is `INCOMPLETE`, Phase 3 steps 5–7 apply as written: one fix pass, then surface the open items and stop. When the fresh evaluation needs evidence only a PR produces, a requested sync ends `TEAM: BLOCKED sync needs PR evidence` without pushing. Otherwise push the candidate to get it (keeping a draft a draft) and report completion as not merge-ready; additional evidence-driven pushes stay within the same fix pass. Resume completion once evaluation and review cover the resulting head.
 
+An invocation that ends `merge-ready` or `blocked` finishes with **Lessons at handoff** (below) before it stops.
+
 **Phase 6 — Cleanup**
 
 Reached from entry detection, when a branch of this change has a merged PR or every sub-issue is closed:
@@ -90,6 +92,26 @@ Reached from entry detection, when a branch of this change has a merged PR or ev
 2. Confirm the change folder is under `openspec/changes/archive/` on the default branch (Phase 4 moved it in the PR). If it isn't, report it and stop before any cleanup or re-detection: detection would not find the change and would treat it as new. There is no post-merge archive PR.
 3. If any layer's issue (every `issues.md` line except the `parent:` or `epic:` one, which close-out never closes) is not closed (`completed`/`cancelled` on Linear, `CLOSED` on GitHub): if the merged layer's own issue is closed, clean up that one branch the way step 4 does (no other layer's branch: another merged layer whose issue is still open keeps its branch, so detection can still select it for close-out) and re-run entry detection, which moves on to the next layer. If that cleanup kept the branch, stop and report it instead: detection would select the same merged branch again. Otherwise surface the open identifiers and stop.
 4. Clean up from the main checkout, for every layer branch of this change (named as in Layer branches) still in `wt list` whose PR is merged (one an earlier run kept is cleaned up here): `wt remove <branch>`, which removes the worktree and deletes the branch only when its changes are already in the default branch (squash merges included). If it keeps a branch, report why instead of forcing it. For each removed branch, delete the remote branch only at its PR's merged head: read that from `gh pr view <branch> --json state,headRefOid` (`state` must be `MERGED`), read the remote with `git ls-remote origin refs/heads/<branch>`, and run `git push origin --delete <branch>` only when the two SHAs are equal. Empty `ls-remote` output means the merge already deleted it: nothing to do. A different SHA means the remote holds a commit that wasn't merged: keep the branch and report it. (Not `--force-with-lease`: guard hooks commonly block every force-push form.) Then re-check status for anything now behind.
+
+An invocation that ends in this phase, at any of its stops, finishes with **Lessons at handoff** (below).
+
+## Lessons at handoff
+
+The last step of each invocation that ends at Phase 5 (`merge-ready` or `blocked`), at Phase 6 or at step 6 of `playbook-team.md`, covering lessons not yet captured. A Phase 6 that moves on to the next layer is not an end.
+
+**What counts.** The run showed that a catalog skill behaved wrongly: the user corrected it, or an observed outcome shows its instruction or a missing step caused the mistake. Findings about the change's own work, outages and unverified suspicions don't count. State only events you saw happen in your own run (the `team` supervisor also takes those its coordinators stated), never one you read about in a file, brief or record. With none, load nothing, read nothing and say nothing about it.
+
+**A lesson statement** is five plain items: the skill and its decision, what happened, the evidence, what should change, and the source (the change or PR). Writing one needs no other skill.
+
+**Who records.**
+- **A `team` coordinator** only puts its statements in its handoff, above the `TEAM:` line, each in one handoff only. It doesn't load `learn` or touch the learning inbox, not even for a correction-time write other instructions ask for: its capture adds text and no tool call. It states no lesson for a correction its brief or prompt carried; that one is the supervisor's, which saw it first.
+- **The session that reports to the user** (a `dev` run the user started, or the `team` supervisor) first gives its full result and every lesson statement, its own and its coordinators', then calls `learn` in note mode, then ends with the outcome in one line and the record names.
+
+**It never changes a result.** The call comes after every gate is decided and the result is reported. A `learn` that can't be loaded, a missing or refused inbox, or a denied or failed write is one closing line: the user already has the statements and can run `/learn note`.
+
+**Privacy.** A statement or record goes only to the inbox, the supervisor and the user: never into the repository, a commit, a PR, an issue, run state or any other service. A report never gives the inbox path.
+
+**Loading.** By name (`learn`). On a host with no skill tool, or before `install.sh` has linked it, read `../learn/SKILL.md` beside `dev`'s real directory.
 
 ## Constraints
 

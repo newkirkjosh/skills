@@ -8,7 +8,7 @@
 
 - **Held by someone else:** say so and stop. Never infer that the other run is gone, however old the lock looks. Only the user removes it.
 - One run per repository is what keeps two `team` runs from racing over a change or a merge.
-- The run removes the lock as its last step, after stopping its heartbeat. It removes it even when holds remain: holds, not the lock, protect those changes.
+- The run removes the lock as its last step before the final report, after stopping its heartbeat. It removes it even when holds remain: holds, not the lock, protect those changes.
 
 ## Change records
 
