@@ -4,7 +4,7 @@
 **Derived from:** specs/stories.md
 
 ## :catalog
-Evaluated at: 5f605f42b6af4c292aa52397fe0168e719524890
+Evaluated at: 55ed42659752be7b27819b75c1f2f178f7b98eae
 Evaluator: fresh Claude subagent on history-free exports, VERDICT: PASS.
 No test author: docs-only change with no mechanically checkable behaviour, so each item is a manual reading check by the evaluator.
 
@@ -16,6 +16,8 @@ No test author: docs-only change with no mechanically checkable behaviour, so ea
 - [x] A signature-requiring rule makes the run sign even with `commit.gpgsign` off. Probed with a throwaway SSH key.
 - [x] The preflight signing probe runs when a branch rule requires signatures, whatever the instructions say.
 - [x] It runs when `commit.gpgsign` is `true` and the instructions don't allow unsigned commits, and is skipped otherwise.
+- [x] The supervisor decides and tells the probe, with any named push fallback; every boolean spelling of `commit.gpgsign` read as `true`.
+- [x] The `team` worker prompt allows these exceptions and still forbids working around a denial.
 - [x] Signature rules are read for the change branches' own names before they exist, never the probe branch.
 - [x] Rules that can't be determined count as requiring signatures; a host saying the plan has no branch rules means none.
 - [x] When a later pass breaks the earlier pass's fix, the next fix batch first considers removing or narrowing the mechanism.
@@ -23,7 +25,7 @@ No test author: docs-only change with no mechanically checkable behaviour, so ea
 - [x] The finding is still fixed, convergence still needs no open blocker, and the pass limit is unchanged.
 - [x] No other text under `skills/` contradicts these rules.
 
-Evaluator's runs at 5f605f4: validator (5 skills), description, reference and privacy checks clean; unsigned and forced-signing probes behaved as stated. No script changed, so bundled suites were not rerun. Earlier at 9d46736 the rules read answered `[]` for nonexistent branch names.
+Evaluator's runs at 55ed426: validator (5 skills), description, reference and privacy checks clean; unsigned, forced-signing, boolean-spelling and dry-run-push probes behaved as stated. No script changed, so bundled suites were not rerun. Earlier at 9d46736 the rules read answered `[]` for nonexistent branch names.
 
 Earlier evaluator's runs at 91516c5 (same scripts): `bash -n` clean; `test-cross-review.sh` 111/0, `test-eval-export.sh` 12/0, `test-dev-state.sh`, `test-check-refs.sh`, `test-install.sh` and `test-pr-evidence.sh` passed. `verify-change/scripts/test-scripts.sh` 97/5: the same five `web:` cases fail on the base export, and this change doesn't touch `verify-change`.
 
