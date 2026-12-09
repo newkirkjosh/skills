@@ -12,7 +12,7 @@ metadata:
 
 Turn a demonstrated correction from the current conversation into a targeted skill improvement. Follow the steps in order. A plausible lesson without evidence stays a proposal.
 
-**Explicit use only.** This invocation authorizes targeted catalog edits and local validation. It ends at the diff and report. Commit, push, PR, install and writes outside the owning catalog require authority from the user’s request; this skill supplies none on its own. Its rules end at its report: later requests do not inherit this workflow. No step here changes real hardware or system state (a device write, a root-only command, a write to a live external service) without the user's approval; mark such a check NOT RUN.
+**Explicit use only.** A default or review run the user invoked authorizes targeted catalog edits and local validation, and ends at its diff and report; note mode writes records only. Commit, push, PR, install and writes outside the owning catalog require authority from the user’s request; this skill supplies none on its own. Its rules end at its report: later requests do not inherit this workflow. No step here changes real hardware or system state (a device write, a root-only command, a write to a live external service) without the user's approval; mark such a check NOT RUN.
 
 ## Choose the mode
 

@@ -82,7 +82,7 @@ Read `completion.md` and follow it: local review coverage, publish and link the 
 - `blocked`: report the failed or missing gates and stop.
 - **Re-evaluation**, when a hosted or CI fix changes behavior: send the fix list to a fresh implementer, commit, then run a **fresh** evaluator as in Phase 3 and update the contract in place at `openspec/changes/archive/<feat-name>/sprint-contract.md` (the folder never moves back). Review the delta with `cross-review.md`, refresh the `Cross-review:` line and the change folder's `cross-review.md` from it, classify the new commits, and resume completion at its step 2, which pushes once. If that evaluator fails or is `INCOMPLETE`, Phase 3 steps 5–7 apply as written: one fix pass, then surface the open items and stop. When the fresh evaluation needs evidence only a PR produces, a requested sync ends `TEAM: BLOCKED sync needs PR evidence` without pushing. Otherwise push the candidate to get it (keeping a draft a draft) and report completion as not merge-ready; additional evidence-driven pushes stay within the same fix pass. Resume completion once evaluation and review cover the resulting head.
 
-An invocation that ends `merge-ready` or `blocked` finishes with **Lessons at handoff** (below) before it stops.
+An invocation that ends in this phase, `merge-ready` or `blocked` at any of its stops, finishes with **Lessons at handoff** (below).
 
 **Phase 6 — Cleanup**
 
@@ -105,7 +105,7 @@ The last step of each invocation that ends at Phase 5 (`merge-ready` or `blocked
 
 **Who records.**
 - **A `team` coordinator** only puts its statements in its handoff, above the `TEAM:` line, each in one handoff only. It doesn't load `learn` or touch the learning inbox, not even for a correction-time write other instructions ask for: its capture adds text and no tool call. It states no lesson for a correction its brief or prompt carried; that one is the supervisor's, which saw it first.
-- **The session that reports to the user** (a `dev` run the user started, or the `team` supervisor) first gives its full result and every lesson statement, its own and its coordinators', then calls `learn` in note mode, then ends with the outcome in one line and the record names. Where only the final message is delivered (a headless session), that message repeats the full result and the statements.
+- **The session that reports to the user** (a `dev` run the user started, or the `team` supervisor) first gives its full result and every lesson statement, its own and its coordinators', then calls `learn` in note mode, then ends with the outcome in one line and the record names. The result must reach the user before `learn` is loaded, so send it the way the host shows a message in full mid-turn. Where nothing reaches the user before the final message (a headless session, or a front end that collapses mid-turn text and offers no way to send it), don't call `learn`: end with the full result and the statements, say they are unrecorded, and the user runs `/learn note`.
 
 **It never changes a result.** The call comes after every gate is decided and the result is reported. A `learn` that can't be loaded, a missing or refused inbox, or a denied or failed write is one closing line: the user already has the statements and can run `/learn note`.
 

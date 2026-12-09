@@ -14,10 +14,10 @@ When I have a correction or recorded lessons to apply, I want to type `/learn`, 
 When a `dev` lifecycle run reaches its handoff and showed a correction to a catalog skill, I want it recorded in my inbox, so I can apply it later in a batch.
 
 ### Acceptance criteria
-- [ ] The last step of an invocation ending at Phase 5 (merge-ready or blocked) or Phase 6 records the lessons not yet captured, through `learn` in note mode.
+- [ ] The last step of an invocation ending at Phase 5 (merge-ready or blocked) or Phase 6 records the lessons not yet captured, through `learn` in note mode (except as below, where the result could not be shown first).
 - [ ] A run that showed none loads nothing, reads no inbox and says nothing about it.
 - [ ] A called note writes one record per lesson, asks no question, and makes no catalog edit, worktree, commit or PR.
-- [ ] The result and each lesson statement reach the user before `learn` is loaded or anything is written; a failed, refused or unanswered step changes neither the outcome nor any gate.
+- [ ] The result and each lesson statement reach the user before `learn` is loaded or anything is written; a failed, refused or unanswered step changes neither the outcome nor any gate. Where nothing can reach the user before the final message, nothing is loaded or written and the statements are reported as unrecorded.
 - [ ] An event the session already recorded (a direct write at the time of the correction, or an earlier handoff) is not written again; the same mistake happening again is a new record.
 - [ ] No lesson text goes into the repository, a PR, an issue, run state or another service.
 
