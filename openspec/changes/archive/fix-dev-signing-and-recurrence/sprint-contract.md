@@ -4,7 +4,7 @@
 **Derived from:** specs/stories.md
 
 ## :catalog
-Evaluated at: 370a457fa646c3275e44105b383f0ce9285daf53
+Evaluated at: 23fab3574df87c1314b21ba8310c2c4170e5ee66
 Evaluator: fresh Claude subagent on history-free exports, VERDICT: PASS.
 Cross-review: codex, 12 pass(es), converged at de49dd3
 No test author: docs-only change with no mechanically checkable behaviour, so each item is a manual reading check by the evaluator.
@@ -26,7 +26,7 @@ No test author: docs-only change with no mechanically checkable behaviour, so ea
 - [x] The finding is still fixed, convergence still needs no open blocker, and the pass limit is unchanged.
 - [x] No other text under `skills/` contradicts these rules.
 
-Evaluator's runs at 370a457: validator (5 skills), description, reference and privacy checks clean; unsigned-commit, forced-signing, boolean-spelling and dry-run-push probes behaved as stated. No script changed, so bundled suites were not rerun. Earlier at 9d46736 the rules read answered `[]` for nonexistent branch names.
+Evaluator's runs at 23fab35: validator (5 skills), description, reference and privacy checks clean; unsigned-commit, forced-signing, boolean-spelling and dry-run-push probes behaved as stated. No script changed, so bundled suites were not rerun. Earlier at 9d46736 the rules read answered `[]` for nonexistent branch names.
 
 Earlier evaluator's runs at 91516c5 (same scripts): `bash -n` clean; `test-cross-review.sh` 111/0, `test-eval-export.sh` 12/0, `test-dev-state.sh`, `test-check-refs.sh`, `test-install.sh` and `test-pr-evidence.sh` passed. `verify-change/scripts/test-scripts.sh` 97/5: the same five `web:` cases fail on the base export, and this change doesn't touch `verify-change`.
 
