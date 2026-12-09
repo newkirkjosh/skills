@@ -18,7 +18,8 @@ Installs are symlinks into the checkout, so `git pull` updates every skill at on
 
 | Skill | Purpose |
 |---|---|
-| `dev` | Routes explicit requests to team, learn, discovery, spec, review, status, investigation, prototype, pickup, bug-fix, change or setup playbooks. Bug-fix and change share the evaluated, cross-reviewed lifecycle through a merge-ready PR and post-merge cleanup; only the `team` playbook merges, after re-checking every gate. |
+| `dev` | Routes explicit requests to team, discovery, spec, review, status, investigation, prototype, pickup, bug-fix, change or setup playbooks. Bug-fix and change share the evaluated, cross-reviewed lifecycle through a merge-ready PR and post-merge cleanup; only the `team` playbook merges, after re-checking every gate. |
+| `learn` | Turns demonstrated corrections into a small, verified catalog diff. `/learn note` records one lesson in a private inbox (what `dev` handoffs call); `/learn review` applies recorded lessons as an approved batch. |
 | `verify-change` | Checks a change in the running app: web in headless Playwright, KMP desktop off-screen, Android on a headless emulator by on-screen text. |
 | `github` | GitHub issues, PRs, checks and threads with verified writes, plus the tested PR evidence helpers. |
 | `linear` | Reference for Linear through its MCP server. |
@@ -36,4 +37,4 @@ Read [AGENTS.md](AGENTS.md) and [REVIEW.md](REVIEW.md). Make changes in a worktr
 
 ## License
 
-[MIT](LICENSE). Our `dev`, `github` and `verify-change` skills include ideas or content adapted from [fx/skills](https://github.com/fx/skills); their folders retain upstream attribution and license notices. These versions are maintained in this catalog.
+[MIT](LICENSE). Our `dev`, `github`, `learn` and `verify-change` skills include ideas or content adapted from [fx/skills](https://github.com/fx/skills); their folders retain upstream attribution and license notices. These versions are maintained in this catalog.

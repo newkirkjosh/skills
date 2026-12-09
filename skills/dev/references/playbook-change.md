@@ -1,6 +1,6 @@
 # Change
 
-**Write scope:** the change worktree and its change folder, then the shared lifecycle's authorized commits, tracker writes and PR. No merge.
+**Write scope:** the change worktree and its change folder, then the shared lifecycle's authorized commits, tracker writes, PR and lesson records. No merge.
 
 For new work only. Read `scope-brief.md`, record `Playbook: change` independently of Path, and show the playbook with the Scope Brief confirmation.
 

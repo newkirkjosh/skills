@@ -3,7 +3,7 @@
 
 One review procedure for a change, a hosted review's findings, or a decision document. The reviewer is the model family that did not write the work: Codex when you run on Claude Code, Claude when you run on Codex.
 
-**Callers.** `dev`'s lifecycle (Phase 4 and Phase 5 in `lifecycle.md`), the `team` playbook, the `learn` playbook, the discovery playbook's document review, and `playbook-review.md`, which is the user's direct `/dev review` request. It reviews and returns a result. It never edits the reviewed work, commits, posts, replies to or resolves threads, pushes or merges, and it starts no other reviewers. The caller applies fixes and does every service write. Its rules end when it returns the result.
+**Callers.** `dev`'s lifecycle (Phase 4 and Phase 5 in `lifecycle.md`), the `team` playbook, the `learn` skill, the discovery playbook's document review, and `playbook-review.md`, which is the user's direct `/dev review` request. It reviews and returns a result. It never edits the reviewed work, commits, posts, replies to or resolves threads, pushes or merges, and it starts no other reviewers. The caller applies fixes and does every service write. Its rules end when it returns the result.
 
 ## Step 1: Select the review mode and version
 
