@@ -14,7 +14,7 @@ Spec directories hold `<capability>/spec.md`; a change folder holds
 Standard library only (needs Python 3.11 for tomllib).
 """
 import argparse
-import glob
+import fnmatch
 import os
 import re
 import sys
@@ -402,47 +402,105 @@ def cmd_merge(args):
     return 0
 
 
+GLOB_CHARS = re.compile(r"[*?\[]")
+
+
+def link_component(path):
+    """First symlinked component of relative `path` (the link's own path), else None."""
+    cur = ""
+    for c in [c for c in path.split("/") if c not in ("", ".")]:
+        cur = os.path.join(cur, c)
+        if os.path.islink(cur):
+            return cur
+    return None
+
+
+def link_message(p):
+    return f"{p}: test source is a symlink or lies under one; refusing to read or traverse it"
+
+
 def expand(patterns):
-    files = []
-    for pat in patterns:
-        for p in sorted(glob.glob(pat, recursive=True)):
-            if os.path.isfile(p) and p not in files:
+    """(files, problems): source files matched by `patterns`, walked with scandir without following
+    symlinks. A symlink met anywhere (literal prefix, matched entry, or any entry below a `**`) is a
+    problem naming the link itself; nothing beneath it is listed or read."""
+    files, problems = [], []
+
+    def refuse(p):
+        msg = link_message(p)
+        if msg not in problems:
+            problems.append(msg)
+
+    def walk(d, comps, deep):
+        if not comps:
+            return
+        try:
+            entries = sorted(os.scandir(d or "."), key=lambda e: e.name)
+        except OSError:
+            return
+        comp, rest = comps[0], comps[1:]
+        if comp == "**":
+            if rest:
+                walk(d, rest, deep)
+            for e in entries:
+                if e.name.startswith("."):
+                    continue
+                p = os.path.join(d, e.name)
+                if e.is_symlink():
+                    refuse(p)
+                elif e.is_dir(follow_symlinks=False):
+                    walk(p, comps, True)
+            return
+        for e in entries:
+            if e.name.startswith(".") and not comp.startswith("."):
+                continue
+            p = os.path.join(d, e.name)
+            if e.is_symlink():
+                if fnmatch.fnmatchcase(e.name, comp) or deep:
+                    refuse(p)
+                continue
+            if not fnmatch.fnmatchcase(e.name, comp):
+                continue
+            if rest:
+                if e.is_dir(follow_symlinks=False):
+                    walk(p, rest, False)
+            elif e.is_file(follow_symlinks=False) and p not in files:
                 files.append(p)
-    return files
 
-
-def source_link_problems(patterns, files):
-    """Messages for every symlink a `sources` expansion reaches: a matched file with a symlinked
-    component, or (for a recursive `**` pattern) any symlinked directory below its literal prefix."""
-    out = []
-    for f in files:
-        msg = path_problem(f, "test source")
-        if msg:
-            out.append(msg)
     for pat in patterns:
         comps = [c for c in pat.split("/") if c not in ("", ".")]
-        if "**" not in comps:
+        if not comps:
             continue
-        prefix = []
-        for c in comps:
-            if re.search(r"[*?\[]", c):
-                break
-            prefix.append(c)
-        top = "/".join(prefix) or "."
-        for dirpath, dirnames, _ in os.walk(top):
-            for d in dirnames:
-                p = os.path.join(dirpath, d)
-                if os.path.islink(p):
-                    msg = path_problem(os.path.relpath(p) if top == "." else p, "test source directory")
-                    if msg and msg not in out:
-                        out.append(msg)
-    return out
+        i = 0
+        while i < len(comps) and not GLOB_CHARS.search(comps[i]):
+            i += 1
+        prefix = "/".join(comps[:i])
+        link = link_component(prefix) if prefix else None
+        if i == len(comps):
+            link = link_component(prefix)
+            if link:
+                refuse(link)
+            elif os.path.isfile(prefix) and prefix not in files:
+                files.append(prefix)
+            continue
+        if link:
+            refuse(link)
+            continue
+        rest = comps[i:]
+        if rest[-1] == "**":
+            rest.append("*")
+        walk(prefix, rest, False)
+    return files, problems
 
 
 def load_config(path):
     """(config dict, None) or (None, error message)."""
     if not path:
         return {}, None
+    rel = project_relative(path)
+    if rel is not None:
+        msg = path_problem(rel, "--config")
+        if msg:
+            return None, msg
     if not os.path.isfile(path):
         return None, f"config file missing: {path}"
     try:
@@ -579,6 +637,10 @@ def find_tasks(key):
         if msg:
             return None, msg
         p = os.path.join(base, "tasks.md")
+        if os.path.lexists(p):
+            msg = path_problem(p, "tasks.md")
+            if msg:
+                return None, msg
         if os.path.isfile(p):
             return p, None
     return None, None
@@ -623,11 +685,16 @@ def cmd_check(args):
         print("no evidence: no test sources declared (config key `sources` or --sources)")
         return 2
 
-    files = expand(source_globs)
-    link_problems = source_link_problems(source_globs, files)
+    files, link_problems = expand(source_globs)
     if link_problems:
         for m in link_problems:
             print(f"no evidence: {m}")
+        return 2
+    real_reports = {os.path.realpath(r) for r in reports}
+    overlap = [f for f in files if os.path.realpath(f) in real_reports]
+    if overlap:
+        for f in overlap:
+            print(f"no evidence: {f}: source also listed as a report")
         return 2
 
     problems = []
@@ -703,7 +770,12 @@ def cmd_check(args):
             continue
         later_layers = layers[1:]
         later = set().union(*(ids for _, ids in later_layers))
-        evaluated = evaluated_layers(os.path.join(os.path.dirname(tasks), "sprint-contract.md"))
+        contract = os.path.join(os.path.dirname(tasks), "sprint-contract.md")
+        msg = path_problem(contract, "sprint-contract.md")
+        if msg:
+            problems.append(msg)
+            continue
+        evaluated = evaluated_layers(contract)
         for sid in sorted(set(pending_cfg[key])):
             if sid not in spec_ids:
                 problems.append(f"{sid}: pending scenario not in spec")
