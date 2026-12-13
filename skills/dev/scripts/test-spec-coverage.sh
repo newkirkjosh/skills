@@ -608,6 +608,7 @@ EOF
 }
 multi_refused() { # description, offender... : effective with the changes in $changes refuses, names offenders, writes nothing
   local desc="$1"; shift; local o ok=1
+  rm -rf "$root/eff-m"
   run effective --living living --change $changes --out eff-m
   rc_eq 1 || ok=0
   for o in "$@"; do has "$o" || ok=0; done
