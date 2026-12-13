@@ -290,6 +290,25 @@ def symlink_problems(root, label="spec tree"):
     return out
 
 
+def project_relative(path):
+    """`path` relative to the working directory when it resolves at or below it, else None."""
+    cwd = os.getcwd()
+    rel = path
+    if os.path.isabs(path):
+        for base in (cwd, os.path.realpath(cwd)):
+            cand = os.path.relpath(path, base)
+            if cand != ".." and not cand.startswith(".." + os.sep):
+                rel = cand
+                break
+        else:
+            return None
+    if ".." in rel.split(os.sep):
+        real = os.path.realpath(cwd)
+        if os.path.commonpath([real, os.path.realpath(os.path.join(cwd, rel))]) != real:
+            return None
+    return rel
+
+
 def build_effective(living_dir, changes):
     """({capability: text} for the whole effective tree, touched), or raise Refusal.
 
@@ -341,7 +360,13 @@ def cmd_effective(args):
             print(p)
         return 1
     if args.out:
-        bad = symlink_problems(args.out, "--out directory")
+        bad = []
+        rel = project_relative(args.out)
+        if rel is not None:
+            msg = path_problem(rel, "--out")
+            if msg:
+                bad.append(msg)
+        bad.extend(symlink_problems(args.out, "--out directory"))
         for cap in caps:
             d = os.path.join(args.out, cap)
             if os.path.islink(d) or os.path.islink(os.path.join(d, "spec.md")):
@@ -384,6 +409,34 @@ def expand(patterns):
             if os.path.isfile(p) and p not in files:
                 files.append(p)
     return files
+
+
+def source_link_problems(patterns, files):
+    """Messages for every symlink a `sources` expansion reaches: a matched file with a symlinked
+    component, or (for a recursive `**` pattern) any symlinked directory below its literal prefix."""
+    out = []
+    for f in files:
+        msg = path_problem(f, "test source")
+        if msg:
+            out.append(msg)
+    for pat in patterns:
+        comps = [c for c in pat.split("/") if c not in ("", ".")]
+        if "**" not in comps:
+            continue
+        prefix = []
+        for c in comps:
+            if re.search(r"[*?\[]", c):
+                break
+            prefix.append(c)
+        top = "/".join(prefix) or "."
+        for dirpath, dirnames, _ in os.walk(top):
+            for d in dirnames:
+                p = os.path.join(dirpath, d)
+                if os.path.islink(p):
+                    msg = path_problem(os.path.relpath(p) if top == "." else p, "test source directory")
+                    if msg and msg not in out:
+                        out.append(msg)
+    return out
 
 
 def load_config(path):
@@ -570,17 +623,32 @@ def cmd_check(args):
         print("no evidence: no test sources declared (config key `sources` or --sources)")
         return 2
 
+    files = expand(source_globs)
+    link_problems = source_link_problems(source_globs, files)
+    if link_problems:
+        for m in link_problems:
+            print(f"no evidence: {m}")
+        return 2
+
     problems = []
 
     # Reports first: with none fresh there is no evidence at all.
-    fresh, bad_paths = [], []
+    fresh, bad_paths, roots = [], [], {}
     for r in reports:
         if not os.path.isfile(r):
             bad_paths.append(f"{r}: report missing")
         elif args.not_before is not None and os.path.getmtime(r) < args.not_before:
             bad_paths.append(f"{r}: report older than this run (stale)")
         else:
-            fresh.append(r)
+            try:
+                root = ET.parse(r).getroot()
+            except (ET.ParseError, OSError):
+                root = None
+            if root is None or local(root.tag) not in ("testsuites", "testsuite"):
+                bad_paths.append(f"{r}: not a JUnit report (root element must be testsuites or testsuite)")
+            else:
+                roots[r] = root
+                fresh.append(r)
     if not fresh:
         for b in bad_paths:
             print(b)
@@ -605,7 +673,7 @@ def cmd_check(args):
 
     # Source tokens.
     src_count = {}
-    for path in expand(source_globs):
+    for path in files:
         for m in TOKEN_RE.finditer(read(path)):
             tok = f"{m.group(1)}#{m.group(2)}"
             src_count[tok] = src_count.get(tok, 0) + 1
@@ -654,14 +722,9 @@ def cmd_check(args):
     # Report results per token: list of "pass" / "skipped" / "failed" / "errored".
     results = {}
     for r in fresh:
-        try:
-            root = ET.parse(r).getroot()
-        except (ET.ParseError, OSError) as e:
-            problems.append(f"{r}: report unreadable: {e}")
-            continue
-        for tc in root.iter():
-            if local(tc.tag) != "testcase":
-                continue
+        root = roots[r]
+        suites = [e for e in root.iter() if local(e.tag) == "testsuite"]
+        for tc in (k for suite in suites for k in suite if local(k.tag) == "testcase"):
             bad = set()
             kids = {local(k.tag) for k in tc}
             if "error" in kids:
