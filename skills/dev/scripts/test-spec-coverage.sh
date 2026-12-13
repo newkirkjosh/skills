@@ -35,7 +35,7 @@ new_root() { n=$((n + 1)); root="$work/r$n"; mkdir -p "$root/openspec/specs" "$r
 now=$(date +%s)
 nb=$((now - 3600))
 
-# junit FILE "name|status"...  status: pass | skip | fail | error
+# junit FILE "name|status"...  status: pass | skip | fail | error | ATTR=VALUE (a bare testcase attribute, e.g. status=notrun)
 junit() {
   local f="$1"; shift
   {
@@ -49,6 +49,7 @@ junit() {
         skip) echo "<testcase classname=\"c\" name=\"$name\"><skipped message=\"s\"/></testcase>" ;;
         fail) echo "<testcase classname=\"c\" name=\"$name\"><failure message=\"boom\">trace</failure></testcase>" ;;
         error) echo "<testcase classname=\"c\" name=\"$name\"><error message=\"boom\">trace</error></testcase>" ;;
+        status=*|result=*) echo "<testcase classname=\"c\" name=\"$name\" ${st%%=*}=\"${st#*=}\" time=\"0.1\"/>" ;;
       esac
     done
     echo '</testsuite></testsuites>'
@@ -710,11 +711,178 @@ base; run check --spec nonexistent-spec --sources 'tests/*.txt' --reports report
 check "check: a missing --spec directory exits 2 and names it (sources hold tokens)" 'rc_eq 2 && has nonexistent-spec'
 base; : > "$root/tests/a.txt"; run check --spec nonexistent-spec --sources 'tests/*.txt' --reports reports/j.xml --not-before "$nb"
 check "check: a missing --spec directory exits 2 even when sources hold no tokens" 'rc_eq 2 && has nonexistent-spec && lacks "ok:"'
-base; mkdir -p "$root/spec-empty"; : > "$root/tests/a.txt"; run check --spec spec-empty --sources 'tests/*.txt' --reports reports/j.xml --not-before "$nb"
-check "check: an empty --spec directory exits 2 and names it" 'rc_eq 2 && has spec-empty && lacks "ok:"'
-base; mkdir -p "$root/spec-none/cap"; printf '# cap Specification\n\n## Requirements\n' > "$root/spec-none/cap/spec.md"; : > "$root/tests/a.txt"
-run check --spec spec-none --sources 'tests/*.txt' --reports reports/j.xml --not-before "$nb"
-check "check: a --spec directory whose specs hold no scenario exits 2 and names it" 'rc_eq 2 && has spec-none && lacks "ok:"'
+# fix pass 2 (C5): an existing spec directory with no scenarios is "0 scenarios", not "no evidence".
+empty_spec_fixture() { base; rm -rf "$root/spec-e"; mkdir -p "$root/spec-e"; : > "$root/tests/a.txt"; junit "$root/reports/j.xml" "unrelated test|pass"; }
+ce() { run check --spec spec-e --sources 'tests/*.txt' --reports reports/j.xml --not-before "$nb" "$@"; }
+empty_spec_fixture; ce
+check "check: an empty --spec directory with no tokens exits 0 as 0 scenarios" 'rc_eq 0 && has "0 scenarios"'
+empty_spec_fixture; mkdir -p "$root/spec-e/cap"; printf '# cap Specification\n\n## Requirements\n' > "$root/spec-e/cap/spec.md"; ce
+check "check: a --spec directory whose specs hold no scenario exits 0 as 0 scenarios" 'rc_eq 0 && has "0 scenarios"'
+empty_spec_fixture; src "$root/tests/a.txt" onboarding/trim#strips; ce
+check "check: a source token against an empty --spec directory exits 1 as unknown" 'rc_eq 1 && has_tok onboarding/trim#strips && has "unknown scenario"'
+empty_spec_fixture; junit "$root/reports/j.xml" "unrelated test|pass" "onboarding/trim#strips t|fail"; ce
+check "check: a failing report token against an empty --spec directory exits 1" 'rc_eq 1 && has_tok onboarding/trim#strips'
+
+# REMOVED delta that deletes a capability's last requirement, then check on the effective spec
+living_fixture; rm -rf "$root/eff-r"; : > "$root/tests/a.txt"; junit "$root/reports/j.xml" "unrelated test|pass"
+delta <<'EOF'
+## REMOVED Requirements
+
+### Requirement: Name validation
+**Reason**: x.
+**Migration**: none.
+
+### Requirement: Name trimming
+**Reason**: x.
+**Migration**: none.
+
+### Requirement: Legacy banner
+**Reason**: x.
+**Migration**: none.
+EOF
+run effective --living living --change change --out eff-r
+check "empty: removing every requirement of a capability still writes the effective tree" 'rc_eq 0 && [ -d "$root/eff-r" ]'
+run check --spec eff-r --sources 'tests/*.txt' --reports reports/j.xml --not-before "$nb"
+check "empty: check on the effective spec after removing the last requirement exits 0" 'rc_eq 0 && has "0 scenarios"'
+
+# ---- fix pass 2 (C1): testcases whose status or result attribute says they did not run ----
+for attr in status result; do
+  for val in notrun not_run not-run skipped suppressed disabled ignored pending NotRun SKIPPED; do
+    base; junit "$root/reports/j.xml" "${base_pass[0]}" "${base_pass[1]}" "onboarding/trim#strips trims|$attr=$val"; ck
+    check "check: testcase $attr=\"$val\" without a <skipped> child exits 1 as skipped" 'rc_eq 1 && has_tok onboarding/trim#strips && has "skipped"'
+  done
+  base; junit "$root/reports/j.xml" "${base_pass[0]}" "${base_pass[1]}" "onboarding/trim#strips trims|$attr=run"; ck
+  check "check: testcase $attr=\"run\" passes" 'rc_eq 0'
+done
+base; src "$root/tests/a.txt" onboarding/empty-name#rejects-blank onboarding/long-name#limit onboarding/trim#one onboarding/trim#two
+junit "$root/reports/j.xml" "${base_pass[0]}" "${base_pass[1]}" "onboarding/trim#one a|pass" "onboarding/trim#two b|status=notrun"; ck
+check "check: a not-run second test beside a passing one exits 1 naming only it" 'rc_eq 1 && has_tok onboarding/trim#two && lacks_tok onboarding/trim#one'
+
+# ---- fix pass 2 (C2): tokens that appear only in reports are validated too ----
+base; junit "$root/reports/j.xml" "${base_pass[@]}" "onboarding/ghost#x g|pass"; ck
+check "check: a report-only token naming an unknown scenario exits 1" 'rc_eq 1 && has_tok onboarding/ghost#x && has "unknown scenario"'
+for st in fail error skip status=notrun; do
+  base; junit "$root/reports/j.xml" "${base_pass[@]}" "onboarding/trim#extra e|$st"; ck
+  check "check: a report-only token on a $st testcase exits 1 naming it" 'rc_eq 1 && has_tok onboarding/trim#extra'
+done
+base; junit "$root/reports/j.xml" "${base_pass[@]}" "onboarding/trim#extra e|pass"; ck
+check "check: a report-only token on a passing testcase of a known scenario does not fail" 'rc_eq 0'
+base; src "$root/tests/a.txt" onboarding/empty-name#rejects-blank onboarding/long-name#limit; junit "$root/reports/j.xml" "${base_pass[@]}" "onboarding/trim#extra e|pass"; ck
+check "check: a report-only passing token never credits a scenario that has no source token" 'rc_eq 1 && has_tok onboarding/trim && lacks "ok:"'
+
+# ---- fix pass 2 (C3): malformed RENAMED sections are refused ----
+living_fixture
+delta <<'EOF'
+## RENAMED Requirements
+- FROM: `### Requirement: Name validation`
+EOF
+refused "merge: RENAMED FROM with no TO is refused" "Name validation"
+living_fixture
+delta <<'EOF'
+## RENAMED Requirements
+- FROM: `### Requirement: Name validation`
+- FROM: `### Requirement: Name trimming`
+- TO: `### Requirement: Name checks`
+EOF
+refused "merge: a second RENAMED FROM before a TO is refused" "Name validation"
+living_fixture
+delta <<'EOF'
+## RENAMED Requirements
+- TO: `### Requirement: Name checks`
+EOF
+refused "merge: RENAMED TO with no FROM is refused" "Name checks"
+living_fixture
+delta <<'EOF'
+## RENAMED Requirements
+- FROM: `### Requirement: Name validation`
+- TO: `### Requirement: Name checks`
+- TO: `### Requirement: Name checks again`
+EOF
+refused "merge: a RENAMED TO following a completed pair is refused" "Name checks again"
+
+# ---- fix pass 2 (C4): effective with zero changes, or a missing living directory ----
+living_fixture; rm -rf "$root/eff-z"; before=$(tree_hash "$root/living")
+run effective --living living --change --out eff-z
+check "effective: --change with no folders writes the living spec unchanged" 'rc_eq 0 && diff -r "$root/living" "$root/eff-z" >/dev/null'
+run effective --living living --out eff-z2
+check "effective: omitting --change writes the living spec unchanged" 'rc_eq 0 && diff -r "$root/living" "$root/eff-z2" >/dev/null'
+run effective --living living
+check "effective: omitting --change prints the living spec to stdout" 'rc_eq 0 && has "Name validation" && has onboarding/banner'
+check "effective: zero changes leave the living spec untouched" '[ "$(tree_hash "$root/living")" = "$before" ]'
+new_root; mkdir -p "$root/eff-e"
+run effective --living no-such-living --out eff-e
+check "effective: a missing --living directory is empty (zero changes, existing --out)" 'rc_eq 0 && [ -d "$root/eff-e" ] && [ -z "$(ls -A "$root/eff-e")" ]'
+living_fixture; mkdir -p "$root/change/specs/billing"; rm -rf "$root/eff-e"; mkdir -p "$root/eff-e"
+cat > "$root/change/specs/billing/spec.md" <<'EOF'
+## ADDED Requirements
+
+### Requirement: Invoice totals
+The system SHALL total invoices.
+
+#### Scenario: [billing/sum] Sum of lines
+- **WHEN** an invoice has lines
+- **THEN** the total is their sum
+EOF
+run effective --living no-such-living --change change/ --out eff-e
+check "effective: a missing --living directory still creates an ADDED capability" 'rc_eq 0 && grep -q billing/sum "$root/eff-e/billing/spec.md"'
+living_fixture; before=$(tree_hash "$root/living")
+run merge --living living
+check "merge: omitting --change is still refused" 'rc_eq 2 && [ "$(tree_hash "$root/living")" = "$before" ]'
+run merge --living living --change
+check "merge: --change with no folder is still refused" 'rc_eq 2 && [ "$(tree_hash "$root/living")" = "$before" ]'
+mkdir -p "$root/change2/specs/onboarding"; cp "$root/change/specs/onboarding/spec.md" "$root/change2/specs/onboarding/spec.md" 2>/dev/null
+run merge --living living --change change change2
+check "merge: two --change folders are still refused" 'rc_eq 2 && [ "$(tree_hash "$root/living")" = "$before" ]'
+
+# ---- fix pass 2 (C6): pending scenarios ----
+pcfg() { printf 'pending = [%s]\n' "$1" > "$root/coverage.toml"; }
+ckc() { run check --config coverage.toml --spec spec --sources 'tests/*.txt' --reports reports/j.xml --not-before "$nb" "$@"; }
+notrim_fixture() { base; src "$root/tests/a.txt" onboarding/empty-name#rejects-blank onboarding/long-name#limit; junit "$root/reports/j.xml" "${base_pass[0]}" "${base_pass[1]}"; }
+notrim_fixture; : > "$root/coverage.toml"; ckc
+check "pending: with no pending config a scenario without a token still fails" 'rc_eq 1 && has_tok onboarding/trim'
+notrim_fixture; pcfg '"onboarding/trim"'; ckc
+check "pending: a config-pending scenario with no source token is not a failure" 'rc_eq 0'
+check "pending: the pass line counts pending scenarios separately" 'rc_eq 0 && has "ok: 3 scenarios (1 pending)"'
+notrim_fixture; run check --spec spec --sources 'tests/*.txt' --reports reports/j.xml --not-before "$nb" --pending onboarding/trim
+check "pending: --pending on the command line marks a scenario pending" 'rc_eq 0 && has "(1 pending)"'
+notrim_fixture; pcfg '"onboarding/ghost"'; ckc
+check "pending: a pending ID that is not in the spec exits 1" 'rc_eq 1 && has onboarding/ghost && has "pending scenario not in spec"'
+notrim_fixture; run check --spec spec --sources 'tests/*.txt' --reports reports/j.xml --not-before "$nb" --pending onboarding/trim onboarding/ghost
+check "pending: a --pending ID that is not in the spec exits 1" 'rc_eq 1 && has onboarding/ghost && has "pending scenario not in spec"'
+notrim_fixture; pcfg '"onboarding/ghost"'; ckc --pending onboarding/trim
+check "pending: --pending overrides the config list" 'rc_eq 0 && lacks onboarding/ghost && has "(1 pending)"'
+notrim_fixture; pcfg '"onboarding/trim"'; ckc --pending onboarding/long-name
+check "pending: --pending replaces the config list, so the config's scenario is required again" 'rc_eq 1 && has_tok onboarding/trim'
+base; pcfg '"onboarding/trim"'; junit "$root/reports/j.xml" "${base_pass[0]}" "${base_pass[1]}" "onboarding/trim#strips trims|fail"; ckc
+check "pending: a pending scenario that has a source token is checked (failing test exits 1)" 'rc_eq 1 && has_tok onboarding/trim#strips'
+base; pcfg '"onboarding/trim"'; junit "$root/reports/j.xml" "${base_pass[0]}" "${base_pass[1]}"; ckc
+check "pending: a pending scenario whose source token has no testcase exits 1" 'rc_eq 1 && has_tok onboarding/trim#strips'
+base; pcfg '"onboarding/trim"'; ckc
+check "pending: a pending scenario that has a passing token still passes" 'rc_eq 0'
+
+# ---- fix pass 2 (C7): reports and sources must be relative and stay inside the working directory ----
+base; ck
+check "path safety: baseline relative paths exit 0" 'rc_eq 0'
+base; run check --spec spec --sources 'tests/*.txt' --reports "$root/reports/j.xml" --not-before "$nb"
+check "path safety: an absolute --reports entry exits 2 naming it" 'rc_eq 2 && has "$root/reports/j.xml"'
+base; run check --spec spec --sources 'tests/*.txt' --reports reports/../reports/j.xml --not-before "$nb"
+check "path safety: a --reports entry with a .. component exits 2 naming it" 'rc_eq 2 && has "reports/../reports/j.xml"'
+base; run check --spec spec --sources "$root/tests/*.txt" --reports reports/j.xml --not-before "$nb"
+check "path safety: an absolute --sources entry exits 2 naming it" 'rc_eq 2 && has "$root/tests/*.txt"'
+base; run check --spec spec --sources 'tests/../tests/*.txt' --reports reports/j.xml --not-before "$nb"
+check "path safety: a --sources entry with a .. component exits 2 naming it" 'rc_eq 2 && has "tests/../tests/*.txt"'
+base; printf 'reports = ["%s/reports/j.xml"]\nsources = ["tests/*.txt"]\n' "$root" > "$root/coverage.toml"
+run check --config coverage.toml --spec spec --not-before "$nb"
+check "path safety: an absolute reports entry in the config exits 2 naming it" 'rc_eq 2 && has "$root/reports/j.xml"'
+base; printf 'reports = ["reports/j.xml"]\nsources = ["../tests/*.txt"]\n' > "$root/coverage.toml"
+run check --config coverage.toml --spec spec --not-before "$nb"
+check "path safety: a .. sources entry in the config exits 2 naming it" 'rc_eq 2 && has "../tests/*.txt"'
+base; junit "$work/outside-$n.xml" "${base_pass[@]}"; ln -s "$work/outside-$n.xml" "$root/reports/link.xml"
+run check --spec spec --sources 'tests/*.txt' --reports reports/link.xml --not-before "$nb"
+check "path safety: a report symlinked outside the working directory exits 2 naming it" 'rc_eq 2 && has reports/link.xml'
+base; ln -s j.xml "$root/reports/inside.xml"
+run check --spec spec --sources 'tests/*.txt' --reports reports/inside.xml --not-before "$nb"
+check "path safety: a report symlinked within the working directory is accepted" 'rc_eq 0'
 
 echo
 echo "$pass passed, $fail failed"
