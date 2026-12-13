@@ -180,8 +180,10 @@ EOF
 src "$root/tests/a.txt" 'a/b#k'
 junit "$root/reports/j.xml" "a/b-c#k lookalike|pass" "a/b#kk lookalike|pass" "a/b#k_x lookalike|pass" "x/a/b#k lookalike|pass" "Aa/b#k lookalike|pass"; ck
 check "check: lookalike report names do not satisfy a/b#k" 'rc_eq 1 && has_tok a/b#k'
-junit "$root/reports/j.xml" "a/b-c#k lookalike|fail" "a/b#kk lookalike|fail" "a/b#k_x lookalike|fail" "a/b#k exact|pass" "a/b#k. punct|pass"; ck
-check "check: exact token passes beside failing lookalikes" 'rc_eq 0'
+junit "$root/reports/j.xml" "a/b#k_x lookalike|fail" "x/a/b#k lookalike|fail" "Aa/b#k lookalike|fail" "a/b#k exact|pass" "a/b#k. punct|pass"; ck
+check "check: exact token passes beside failing non-token lookalikes" 'rc_eq 0'
+junit "$root/reports/j.xml" "a/b-c#k neighbour|fail" "a/b#kk neighbour|fail" "a/b#k exact|pass"; ck
+check "check: failing whole-token neighbours fail as themselves, not as a/b#k" 'rc_eq 1 && has "a/b-c#k" && has "a/b#kk" && ! has "a/b#k:"'
 junit "$root/reports/j.xml" "[a/b#k] bracketed|pass"; ck
 check "check: brackets and spaces count as token boundaries" 'rc_eq 0'
 
