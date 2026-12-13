@@ -1527,7 +1527,7 @@ run check --config coverage.toml --spec spec --not-before "$nb"
 check "J1: check refuses a hidden report named in the config, exit 2 naming it" 'rc_eq 2 && has reports/.j.xml && lacks "ok:"'
 base; printf '<notes/>\n' > "$root/reports/j.xml"
 run check --spec spec --sources 'tests/*.txt' --reports reports/j.xml --not-before "$nb"
-check "J1: check does not apply the content rule (a <notes> report is a coverage failure, not a path refusal)" 'rc_eq 1 && lacks "relative path"'
+check "J1: a <notes> report is not JUnit evidence (exit 2 as no valid report), not a path refusal" 'rc_eq 2 && has "not a JUnit report" && lacks "relative path"'
 
 # ---- fix pass 6 (J2): namespaced JUnit ----
 # Contract: element matching uses local names, so default- or prefix-namespaced testsuites/testsuite/testcase
@@ -1583,6 +1583,91 @@ notrim_fixture; j3_tasks 'onboarding/other   `onboarding/trim`'; pcfg 'feat-x = 
 check "J3: space-separated backticked entries still work" 'rc_eq 0 && has "(1 pending)"'
 notrim_fixture; j3_tasks 'onboarding/trim,onboarding/other'; pcfg 'feat-x = ["onboarding/trim"]'; ckc
 check "J3: entries separated by a bare comma still work" 'rc_eq 0 && has "(1 pending)"'
+
+# ---- fix pass 7 (M1): check reads only JUnit reports ----
+# Contract: a listed report whose root element's local name is not testsuites or testsuite (or that is not
+# XML) is not evidence: it is treated like a missing report and named with "not a JUnit report". None valid
+# and fresh: exit 2; another report valid: exit 1. Only testcase elements inside a testsuite are read.
+m1_fixtures() { printf '<fixtures><testcase name="onboarding/trim#strips fixture"/></fixtures>\n' > "$1"; }
+base; m1_fixtures "$root/reports/j.xml"; ck
+check "M1: a <fixtures> report as the only report exits 2 naming it as not a JUnit report" 'rc_eq 2 && has reports/j.xml && has "not a JUnit report" && lacks "ok:"'
+base; printf 'this is not xml <<<\n' > "$root/reports/j.xml"; ck
+check "M1: a report that is not XML as the only report exits 2 naming it as not a JUnit report" 'rc_eq 2 && has reports/j.xml && has "not a JUnit report" && lacks "ok:"'
+base; junit "$root/reports/j.xml" "${base_pass[0]}" "${base_pass[1]}"; m1_fixtures "$root/reports/f.xml"
+run check --spec spec --sources 'tests/*.txt' --reports reports/j.xml reports/f.xml --not-before "$nb"
+check "M1: a <fixtures> report beside a valid report lacking the token exits 1, named, and credits nothing" 'rc_eq 1 && has reports/f.xml && has "not a JUnit report" && has_tok onboarding/trim#strips && lacks "ok:"'
+base; junit "$root/reports/j.xml" "${base_pass[@]}"; m1_fixtures "$root/reports/f.xml"
+run check --spec spec --sources 'tests/*.txt' --reports reports/j.xml reports/f.xml --not-before "$nb"
+check "M1: a <fixtures> report beside a complete valid report still exits 1 (partial set)" 'rc_eq 1 && has reports/f.xml && has "not a JUnit report"'
+base; printf 'this is not xml <<<\n' > "$root/reports/f.xml"
+run check --spec spec --sources 'tests/*.txt' --reports reports/j.xml reports/f.xml --not-before "$nb"
+check "M1: a non-XML report beside a valid report exits 1 naming it as not a JUnit report" 'rc_eq 1 && has reports/f.xml && has "not a JUnit report"'
+base
+cat > "$root/reports/j.xml" <<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites>
+<testsuite name="suite">
+<testcase classname="c" name="onboarding/empty-name#rejects-blank rejects blank"/>
+<testcase classname="c" name="onboarding/long-name#limit long names"/>
+</testsuite>
+<testcase classname="c" name="onboarding/trim#strips trims"/>
+</testsuites>
+XML
+ck
+check "M1: a testcase directly under <testsuites> is not counted" 'rc_eq 1 && has_tok onboarding/trim#strips && lacks "ok:"'
+base; junit "$root/reports/j.xml" "${base_pass[@]}"; sed -i 's|<testsuites>|<testsuite name="outer">|; s|</testsuites>|</testsuite>|' "$root/reports/j.xml"; ck
+check "M1: a report whose root is <testsuite> (nested suite) is still valid" 'rc_eq 0'
+
+# ---- fix pass 7 (M2): effective --out inside the project has no symlinked component ----
+# Contract: when --out resolves at or below the working directory, every component at or below the working
+# directory is a real directory or absent, checked before anything is created: exit 1 naming it, nothing
+# written. An --out outside the working directory keeps working.
+m2_outside() { m2o="$work/outside-m2-$n"; rm -rf "$m2o"; mkdir -p "$m2o"; }
+living_fixture; sym_delta; m2_outside; mkdir -p "$root/scratch"; ln -s "$m2o" "$root/scratch/link"
+before=$(tree_hash "$root")
+run effective --living living --change change --out scratch/link/effective
+check "M2: --out through a symlinked parent inside the project is refused naming it" 'rc_eq 1 && has scratch/link'
+check "M2: nothing is written through the symlinked --out parent" '[ -L "$root/scratch/link" ] && [ -z "$(ls -A "$m2o")" ] && [ "$before" = "$(tree_hash "$root")" ]'
+living_fixture; sym_delta; m2_outside; mkdir -p "$root/scratch"; ln -s "$m2o" "$root/scratch/link"
+run effective --living living --change change --out "$root/scratch/link/effective"
+check "M2: an absolute --out through a symlinked parent inside the project is refused" 'rc_eq 1 && has scratch/link && [ -z "$(ls -A "$m2o")" ]'
+living_fixture; sym_delta; m2_outside; ln -s "$m2o" "$root/outlink"
+run effective --living living --change change --out outlink/deep/effective
+check "M2: --out through a symlinked top-level component is refused and creates nothing" 'rc_eq 1 && has outlink && [ -z "$(ls -A "$m2o")" ]'
+living_fixture; sym_delta; rm -rf "$work/abs-out-m2-$n"
+run effective --living living --change change --out "$work/abs-out-m2-$n/effective"
+check "M2: an --out at an absolute path outside the working directory still works" 'rc_eq 0 && [ -f "$work/abs-out-m2-$n/effective/onboarding/spec.md" ]'
+living_fixture; sym_delta; m2_outside; ln -s "$m2o" "$root/outlink2"
+run effective --living living --change change --out "$m2o/effective"
+check "M2: an absolute --out outside the working directory is not judged by project links" 'rc_eq 0 && [ -f "$m2o/effective/onboarding/spec.md" ]'
+living_fixture; sym_delta; mkdir -p "$root/scratch/real"
+run effective --living living --change change --out scratch/real/effective
+check "M2: an --out through real directories inside the project still works" 'rc_eq 0 && [ -f "$root/scratch/real/effective/onboarding/spec.md" ]'
+
+# ---- fix pass 7 (M3): sources stay in the checkout ----
+# Contract: every path produced by expanding `sources` is relative with no symlinked component; a symlinked
+# file or directory reached by a glob is refused (exit 2, named) before any source is read.
+m3_outside() { m3o="$work/outside-m3-$n"; rm -rf "$m3o"; mkdir -p "$m3o"; }
+base; src "$root/tests/a.txt" onboarding/empty-name#rejects-blank onboarding/long-name#limit onboarding/trim#strips
+m3_outside; src "$m3o/x.txt" onboarding/ghost#leak; ln -s "$m3o" "$root/tests/external"
+run check --spec spec --sources 'tests/**/*.txt' --reports reports/j.xml --not-before "$nb"
+check "M3: a symlinked directory reached by a glob is refused (exit 2) naming it" 'rc_eq 2 && has tests/external && lacks "ok:"'
+check "M3: a token in the file behind the symlinked directory never reaches the output" 'rc_eq 2 && lacks_tok onboarding/ghost#leak && lacks "unknown scenario"'
+base; m3_outside; src "$m3o/x.txt" onboarding/ghost#leak; ln -s "$m3o/x.txt" "$root/tests/b.txt"
+ck
+check "M3: a symlinked single file under tests is refused (exit 2) naming it" 'rc_eq 2 && has tests/b.txt && lacks_tok onboarding/ghost#leak'
+base; ln -s a.txt "$root/tests/alias.txt"; ck
+check "M3: a symlink to a file inside the checkout is refused too" 'rc_eq 2 && has tests/alias.txt'
+base; m3_outside; mkdir -p "$root/tests/real"; src "$root/tests/real/b.txt" onboarding/ghost#fine; ln -s "$m3o" "$root/tests/real/ext"
+run check --spec spec --sources 'tests/**/*.txt' --reports reports/j.xml --not-before "$nb"
+check "M3: a nested symlinked directory below a real one is refused naming it" 'rc_eq 2 && has tests/real/ext'
+base; mkdir -p "$root/tests/real"; src "$root/tests/real/b.txt" onboarding/trim#strips; src "$root/tests/a.txt" onboarding/empty-name#rejects-blank onboarding/long-name#limit
+run check --spec spec --sources 'tests/**/*.txt' --reports reports/j.xml --not-before "$nb"
+check "M3: a plain tests tree with a recursive glob still exits 0" 'rc_eq 0'
+base; m3_outside; src "$m3o/x.txt" onboarding/ghost#leak; ln -s "$m3o" "$root/tests/external"
+printf 'reports = ["reports/j.xml"]\nsources = ["tests/**/*.txt"]\n' > "$root/coverage.toml"
+run check --config coverage.toml --spec spec --not-before "$nb"
+check "M3: a symlinked directory reached by a config sources glob is refused too" 'rc_eq 2 && has tests/external && lacks_tok onboarding/ghost#leak'
 
 echo
 echo "$pass passed, $fail failed"
