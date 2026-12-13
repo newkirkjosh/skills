@@ -98,6 +98,9 @@ Does not verify issue state: the issues close when that PR merges. Later edits (
 
 **`specs/<capability>/spec.md` template** (a change delta; the living spec at `openspec/specs/<capability>/spec.md` has the same shape with `# <capability> Specification`, a `## Purpose` of at least 50 characters and `## Requirements` instead of delta sections, and `merge` creates it when absent):
 ```markdown
+## Purpose
+[Only for a new capability: one sentence of at least 50 characters on what it is for. Omit it for an existing capability; `merge` generates a placeholder sentence when a new one has none.]
+
 ## ADDED Requirements
 
 ### Requirement: <Name>

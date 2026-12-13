@@ -2,7 +2,7 @@
 """Merge OpenSpec deltas into a living spec and prove each scenario has passing tests.
 
 Subcommands (run as `python3 -I spec-coverage.py <subcommand>`):
-  effective --living DIR --change DIR [--out DIR]
+  effective --living DIR --change DIR [DIR ...] [--out DIR]
   merge     --living DIR --change DIR
   check     --spec DIR [--config FILE] [--sources GLOB...] [--reports FILE...] [--not-before EPOCH]
 
@@ -92,8 +92,9 @@ def scenarios(block_lines):
 
 
 def parse_delta(text):
-    ops = {"ADDED": [], "MODIFIED": [], "REMOVED": [], "RENAMED": []}
+    ops = {"ADDED": [], "MODIFIED": [], "REMOVED": [], "RENAMED": [], "PURPOSE": None}
     section, cur, pending_from = None, None, None
+    purpose = None
     for line in text.splitlines():
         sm = SECTION_RE.match(line)
         if sm:
@@ -101,6 +102,12 @@ def parse_delta(text):
             continue
         if line.startswith("## "):
             section, cur = None, None
+            purpose = [] if re.match(r"^##\s+Purpose\s*$", line) else None
+            if purpose is not None:
+                ops["PURPOSE"] = purpose
+            continue
+        if purpose is not None and section is None:
+            purpose.append(line)
             continue
         if section == "RENAMED":
             fm, tm = FROM_RE.match(line), TO_RE.match(line)
@@ -118,6 +125,9 @@ def parse_delta(text):
             ops[section].append(cur)
         elif cur is not None:
             cur[1].append(line)
+    if ops["PURPOSE"] is not None:
+        body = "\n".join(ops["PURPOSE"]).strip()
+        ops["PURPOSE"] = body or None
     return ops
 
 
@@ -131,8 +141,11 @@ def list_caps(root):
     return caps
 
 
-def new_preamble(cap):
-    return [f"# {cap} Specification", "", "## Purpose", "TBD", "", "## Requirements", ""]
+def new_preamble(cap, purpose=None):
+    if not purpose:
+        purpose = (f"Defines the {cap} capability: the behaviour its requirements "
+                   "state and its scenarios verify.")
+    return [f"# {cap} Specification", "", "## Purpose", *purpose.splitlines(), "", "## Requirements", ""]
 
 
 def render(pre, blocks, tail):
@@ -148,7 +161,7 @@ def render(pre, blocks, tail):
 def apply_cap(cap, living_text, ops):
     problems = []
     if living_text is None:
-        pre, blocks, tail = new_preamble(cap), [], []
+        pre, blocks, tail = new_preamble(cap, ops.get("PURPOSE")), [], []
     else:
         pre, blocks, tail = split_blocks(living_text.splitlines())
     blocks = [(n, list(ls)) for n, ls in blocks]
@@ -201,21 +214,25 @@ def apply_cap(cap, living_text, ops):
     return render(pre, blocks, tail), problems
 
 
-def build_effective(living_dir, change):
-    """{capability: text} for the whole effective tree, or raise Refusal."""
+def build_effective(living_dir, changes):
+    """({capability: text} for the whole effective tree, touched), or raise Refusal.
+
+    Changes apply in order, each against the result of the one before."""
     caps = {c: read(p) for c, p in list_caps(living_dir).items()}
-    deltas = list_caps(os.path.join(change, "specs"))
+    touched = set()
     problems = []
-    for cap, path in deltas.items():
-        if not CAP_RE.match(cap):
-            problems.append(f"{cap}: capability name must match [a-z0-9-]+")
-            continue
-        text, probs = apply_cap(cap, caps.get(cap), parse_delta(read(path)))
-        problems.extend(probs)
-        caps[cap] = text
+    for change in changes:
+        for cap, path in list_caps(os.path.join(change, "specs")).items():
+            if not CAP_RE.match(cap):
+                problems.append(f"{cap}: capability name must match [a-z0-9-]+")
+                continue
+            text, probs = apply_cap(cap, caps.get(cap), parse_delta(read(path)))
+            problems.extend(f"{change}: {p}" for p in probs)
+            caps[cap] = text
+            touched.add(cap)
     if problems:
         raise Refusal(problems)
-    return caps, sorted(deltas)
+    return caps, sorted(touched)
 
 
 def write_tree(root, caps):
@@ -246,7 +263,7 @@ def cmd_effective(args):
 
 def cmd_merge(args):
     try:
-        caps, touched = build_effective(args.living, args.change)
+        caps, touched = build_effective(args.living, [args.change])
     except Refusal as r:
         print("refused: nothing written", file=sys.stderr)
         for p in r.problems:
@@ -270,6 +287,9 @@ def expand(patterns):
 
 
 def cmd_check(args):
+    if not os.path.isdir(args.spec):
+        print(f"no evidence: spec directory missing: {args.spec}")
+        return 2
     cfg = {}
     if args.config:
         if not os.path.isfile(args.config):
@@ -314,16 +334,22 @@ def cmd_check(args):
 
     # Spec scenarios.
     spec_ids = {}
+    n_scen = 0
     for cap, path in list_caps(args.spec).items():
         _, blocks, _ = split_blocks(read(path).splitlines())
         for name, ls in blocks:
             for sid, title in scenarios(ls):
+                n_scen += 1
                 if sid is None or not ID_RE.match(sid):
                     problems.append(f"{cap}: scenario without a valid ID in requirement {name}: {title or sid}")
                 elif sid in spec_ids:
                     problems.append(f"{sid}: duplicate scenario ID in the spec")
                 else:
                     spec_ids[sid] = name
+
+    if n_scen == 0:
+        print(f"no evidence: spec directory holds no scenario: {args.spec}")
+        return 2
 
     # Source tokens.
     src_count = {}
@@ -388,7 +414,7 @@ def main(argv=None):
     for name in ("effective", "merge"):
         p = sub.add_parser(name)
         p.add_argument("--living", required=True)
-        p.add_argument("--change", required=True)
+        p.add_argument("--change", required=True, nargs="+" if name == "effective" else None)
         if name == "effective":
             p.add_argument("--out")
     p = sub.add_parser("check")
