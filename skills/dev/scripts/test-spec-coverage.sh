@@ -1788,6 +1788,64 @@ p4_fixture; junit "$root/reports/j.xml" "${base_pass[@]}"
 run check --spec spec --sources 'tests/**/*' --reports reports/j.xml tests/results.xml --not-before "$nb"
 check "P4: one overlapping report among several is enough to refuse" 'rc_eq 2 && has tests/results.xml && has "source also listed as a report"'
 
+# ---- fix pass 9 (U1): check's --spec tree is contained like effective/merge inputs ----
+# Contract: a relative or inside-the-working-directory --spec (absolute paths inside it included) with a symlinked
+# component at or below the working directory, or a symlinked capability directory or spec.md in it, exits 2 naming
+# it before any spec is read. A --spec outside the working directory keeps today's behaviour.
+u1_spec() { # DIR : one-scenario spec at DIR/a/spec.md
+  mkdir -p "$1/a"
+  printf '# a Specification\n\n## Purpose\nSECRET-U1 purpose text.\n\n## Requirements\n\n### Requirement: Thing\nThe system SHALL do it.\n\n#### Scenario: [a/b] The thing\n- **WHEN** x\n- **THEN** y\n' > "$1/a/spec.md"
+}
+u1_fixture() { new_root; src "$root/tests/a.txt" 'a/b#k'; junit "$root/reports/j.xml" "a/b#k t|pass"; mkdir -p "$work/outside-u1-$n"; }
+u1_refused() { # description, offender : exit 2, offender named, target content never shown, no pass line
+  local desc="$1" off="$2" ok=1
+  rc_eq 2 || ok=0; has "$off" || ok=0; lacks SECRET-U1 || ok=0; lacks "ok:" || ok=0
+  if [ "$ok" = 1 ]; then pass=$((pass + 1)); echo "ok   $desc"; else fail=$((fail + 1)); echo "FAIL $desc (rc=$rc)"; fi
+}
+u1_fixture; u1_spec "$work/outside-u1-$n"; mkdir -p "$root/openspec/specs/a"; ln -s "$work/outside-u1-$n/a/spec.md" "$root/openspec/specs/a/spec.md"
+run check --spec openspec/specs --sources 'tests/*.txt' --reports reports/j.xml --not-before "$nb"
+u1_refused "U1: a --spec whose spec.md is a symlink to outside exits 2 naming it" "openspec/specs/a/spec.md"
+u1_fixture; u1_spec "$work/outside-u1-$n"; ln -s "$work/outside-u1-$n/a" "$root/openspec/specs/a"
+run check --spec openspec/specs --sources 'tests/*.txt' --reports reports/j.xml --not-before "$nb"
+u1_refused "U1: a --spec whose capability directory is a symlink exits 2 naming it" "openspec/specs/a"
+u1_fixture; u1_spec "$work/outside-u1-$n"; mkdir -p "$root/inside-u1/a"; ln -s "$work/outside-u1-$n/a/spec.md" "$root/inside-u1/a/spec.md"
+run check --spec "$root/inside-u1" --sources 'tests/*.txt' --reports reports/j.xml --not-before "$nb"
+u1_refused "U1: an absolute --spec inside the working directory with a symlinked spec.md exits 2 naming it" "inside-u1/a/spec.md"
+u1_fixture; u1_spec "$work/scratch-u1-$n"
+run check --spec "$work/scratch-u1-$n" --sources 'tests/*.txt' --reports reports/j.xml --not-before "$nb"
+check "U1: a scratch --spec outside the working directory still works" 'rc_eq 0 && has "ok:"'
+
+# ---- fix pass 9 (U2): clean refuses a report that is also an expanded source ----
+# Contract: with a --config that has `sources`, clean expands them like check and, before deleting anything, refuses
+# any report that is the same file as an expanded source: exit 2 "source also listed as a report", nothing deleted.
+u2_fixture() { new_root; junit "$root/tests/fixture.xml" "x/y#z t|pass"; valid_xml "$root/reports/a.xml"; }
+u2_fixture; printf 'sources = ["tests/*.xml"]\nreports = ["reports/a.xml", "tests/fixture.xml"]\n' > "$root/coverage.toml"
+run clean --config coverage.toml
+check "U2: a report that is also an expanded source exits 2 naming it" 'rc_eq 2 && has "source also listed as a report" && has tests/fixture.xml'
+check "U2: the overlapping fixture and the other listed report both survive" '[ -e "$root/tests/fixture.xml" ] && [ -e "$root/reports/a.xml" ]'
+u2_fixture; printf 'sources = ["tests/*.xml"]\nreports = ["./tests/fixture.xml"]\n' > "$root/coverage.toml"
+run clean --config coverage.toml
+check "U2: a ./ spelling of the overlapping report is refused too" 'rc_eq 2 && has "source also listed as a report" && [ -e "$root/tests/fixture.xml" ]'
+u2_fixture; printf 'sources = ["tests/*.txt"]\nreports = ["reports/a.xml"]\n' > "$root/coverage.toml"
+run clean --config coverage.toml
+check "U2: a config without overlap still cleans" 'rc_eq 0 && [ ! -e "$root/reports/a.xml" ] && [ -e "$root/tests/fixture.xml" ]'
+
+# ---- fix pass 9 (U3): a near-token (key ending in a hyphen) is malformed, not ignored ----
+# Contract: a string that would be <cap>/<slug>#<key> except that its key ends in hyphens is reported as
+# "malformed test token" naming it, exit 1, in sources and in report testcase names (whole-token boundaries as today).
+base; src "$root/tests/a.txt" "${base_tokens[@]}" 'a/b#missing-'; ck
+check "U3: a near-token in a source exits 1 naming it as a malformed test token" 'rc_eq 1 && has "malformed test token" && has "a/b#missing-"'
+new_root; mkdir -p "$root/spec/a"
+printf '# a Specification\n\n## Requirements\n\n### Requirement: Thing\nThe system SHALL do it.\n\n#### Scenario: [a/b] The thing\n- **WHEN** x\n- **THEN** y\n' > "$root/spec/a/spec.md"
+src "$root/tests/a.txt" 'a/b#good' 'a/b#missing-'; junit "$root/reports/j.xml" "a/b#good t|pass"; ck
+check "U3: source a/b#good plus a/b#missing- exits 1 naming the near-token" 'rc_eq 1 && has "malformed test token" && has "a/b#missing-"'
+src "$root/tests/a.txt" 'a/b#good' 'a/b#multi--'; ck
+check "U3: a key ending in several hyphens is a near-token too" 'rc_eq 1 && has "malformed test token" && has "a/b#multi--"'
+src "$root/tests/a.txt" 'a/b#good'; junit "$root/reports/j.xml" "a/b#good t|pass" "a/b#bad- t|fail"; ck
+check "U3: a near-token on a failing report testcase exits 1 naming it" 'rc_eq 1 && has "malformed test token" && has "a/b#bad-"'
+src "$root/tests/a.txt" 'a/b#good'; junit "$root/reports/j.xml" "a/b#good t|pass" "a/b#kk-x t|fail"; ck
+check "U3: a hyphen inside a key is still an ordinary unknown token, not malformed" 'rc_eq 1 && lacks "malformed test token"'
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
