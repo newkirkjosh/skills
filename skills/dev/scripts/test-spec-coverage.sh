@@ -1297,6 +1297,174 @@ refused "repeat: a requirement both MODIFIED and RENAMED FROM is refused" "Name 
 check "repeat: a requirement both MODIFIED and RENAMED FROM is refused for the repetition, not as a missing target" 'rc_eq 1 && lacks "not found"'
 
 
+# ---- fix pass 5 (H1): targets are validated against the original living spec, before any mutation ----
+# Contract: in one capability delta every MODIFIED, REMOVED and RENAMED-FROM target must exist in the living
+# capability as it was before the delta; a RENAMED-TO name must not exist there, must not equal an ADDED
+# name and must not be the target of another operation. Violations exit 1, name the requirement, write nothing.
+living_fixture
+delta <<'EOF'
+## REMOVED Requirements
+
+### Requirement: Name checks
+**Reason**: x.
+**Migration**: none.
+
+## RENAMED Requirements
+- FROM: `### Requirement: Name validation`
+- TO: `### Requirement: Name checks`
+EOF
+refused "H1: RENAMED A->B then REMOVED B (living has only A) is refused" "Name checks"
+living_fixture
+delta <<'EOF'
+## MODIFIED Requirements
+
+### Requirement: Name checks
+The system SHALL check names (MODIFIED-BODY).
+
+#### Scenario: [onboarding/empty-name] Blank name
+- **WHEN** the name is blank
+- **THEN** the form is rejected
+
+## RENAMED Requirements
+- FROM: `### Requirement: Name validation`
+- TO: `### Requirement: Name checks`
+EOF
+refused "H1: RENAMED A->B then MODIFIED B is refused" "Name checks"
+living_fixture
+delta <<'EOF'
+## ADDED Requirements
+
+### Requirement: Name checks
+The system SHALL add a separate checks requirement.
+
+#### Scenario: [onboarding/checks] Checks added
+- **WHEN** a
+- **THEN** b
+
+## RENAMED Requirements
+- FROM: `### Requirement: Name validation`
+- TO: `### Requirement: Name checks`
+EOF
+refused "H1: RENAMED A->B plus ADDED B is refused" "Name checks"
+living_fixture
+delta <<'EOF'
+## RENAMED Requirements
+- FROM: `### Requirement: Name validation`
+- TO: `### Requirement: Legacy banner`
+EOF
+refused "H1: RENAMED A->B where B already exists in the living spec is refused" "Legacy banner"
+living_fixture
+delta <<'EOF'
+## RENAMED Requirements
+- FROM: `### Requirement: Name validation`
+- TO: `### Requirement: Name checks`
+EOF
+mg
+check "H1: a plain RENAMED A->B still merges" 'rc_eq 0 && grep -q "Requirement: Name checks" "$root/living/onboarding/spec.md" && ! grep -q "Requirement: Name validation" "$root/living/onboarding/spec.md"'
+
+# ---- fix pass 5 (H2): no symlinked path components for project inputs ----
+# Contract: --living, every --change and a relative check --spec are walked component by component from the
+# working directory; a symlink anywhere on the way is refused (exit 1 for effective/merge, exit 2 for check),
+# naming the path. An absolute --living or --change is refused too. --out may be absolute and outside the
+# working directory; its ancestors are not checked, writes go to its real path and the E3 rules still apply.
+living_fixture; sym_delta
+mkdir -p "$root/ext"; mv "$root/living" "$root/ext/living"; ln -s ext/living "$root/living-holder"
+before=$(tree_hash "$root")
+run effective --living living-holder --change change
+check "H2: effective with a symlinked --living component exits 1 naming it" 'rc_eq 1 && has living-holder'
+run merge --living living-holder --change change
+check "H2: merge with a symlinked --living component exits 1 naming it" 'rc_eq 1 && has living-holder'
+check "H2: the symlinked --living target is unchanged" '[ "$before" = "$(tree_hash "$root")" ] && ! grep -q "Name length" "$root/ext/living/onboarding/spec.md"'
+# the case the pass names: `openspec` itself a symlink, openspec/specs a real directory beneath it
+living_fixture; sym_delta
+mkdir -p "$root/ext"; mv "$root/openspec" "$root/ext/openspec"; ln -s ext/openspec "$root/openspec"
+mkdir -p "$root/ext/openspec/specs/onboarding"; cp "$root/living/onboarding/spec.md" "$root/ext/openspec/specs/onboarding/spec.md"
+before=$(tree_hash "$root")
+run merge --living openspec/specs --change change
+check "H2: merge with a symlinked openspec ancestor of --living exits 1 naming it" 'rc_eq 1 && has openspec'
+check "H2: the target of the symlinked openspec ancestor is unchanged" '[ "$before" = "$(tree_hash "$root")" ] && ! grep -q "Name length" "$root/ext/openspec/specs/onboarding/spec.md"'
+run effective --living openspec/specs --change change --out eff-h2
+check "H2: effective with a symlinked openspec ancestor of --living exits 1 and writes nothing" 'rc_eq 1 && has openspec && [ ! -e "$root/eff-h2" ]'
+living_fixture; sym_delta
+mkdir -p "$root/ext/holder"; mv "$root/change" "$root/ext/holder/change"; ln -s ext/holder "$root/holder"
+before=$(tree_hash "$root")
+run effective --living living --change holder/change --out eff-h2
+check "H2: a --change folder under a symlinked ancestor exits 1 naming it and writes nothing" 'rc_eq 1 && has holder && [ ! -e "$root/eff-h2" ]'
+run merge --living living --change holder/change
+check "H2: merge with a --change under a symlinked ancestor exits 1 and leaves the living spec alone" 'rc_eq 1 && [ "$before" = "$(tree_hash "$root")" ]'
+two_changes; mkdir -p "$root/ext/holder"; mv "$root/c2" "$root/ext/holder/c2"; ln -s ext/holder "$root/holder"; rm -rf "$root/eff-h2"
+run effective --living living --change c1 holder/c2 --out eff-h2
+check "H2: the second of several --change folders is checked too" 'rc_eq 1 && has holder && [ ! -e "$root/eff-h2" ]'
+living_fixture; sym_delta; before=$(tree_hash "$root")
+run merge --living "$root/living" --change change
+check "H2: an absolute --living is refused naming it (merge)" 'rc_eq 1 && has "$root/living" && [ "$before" = "$(tree_hash "$root")" ]'
+living_fixture; sym_delta; before=$(tree_hash "$root")
+rm -rf "$root/eff-h2"; run effective --living "$root/living" --change change --out eff-h2
+check "H2: an absolute --living is refused naming it (effective)" 'rc_eq 1 && has "$root/living" && [ ! -e "$root/eff-h2" ]'
+living_fixture; sym_delta; before=$(tree_hash "$root")
+run merge --living living --change "$root/change"
+check "H2: an absolute --change is refused naming it (merge)" 'rc_eq 1 && has "$root/change" && [ "$before" = "$(tree_hash "$root")" ]'
+living_fixture; sym_delta; before=$(tree_hash "$root")
+rm -rf "$root/eff-h2"; run effective --living living --change "$root/change" --out eff-h2
+check "H2: an absolute --change is refused naming it (effective)" 'rc_eq 1 && has "$root/change" && [ ! -e "$root/eff-h2" ]'
+base; mkdir -p "$root/ext/holder"; mv "$root/spec" "$root/ext/holder/spec"; ln -s ext/holder "$root/holder"
+ck --spec holder/spec
+check "H2: check with a relative --spec under a symlinked ancestor exits 2 naming it" 'rc_eq 2 && has holder'
+living_fixture; sym_delta; abs_out="$work/scratch-out-$n"; rm -rf "$abs_out"
+run effective --living living --change change --out "$abs_out"
+check "H2: an absolute --out outside the working directory still works" 'rc_eq 0 && grep -q "Name length" "$abs_out/onboarding/spec.md"'
+living_fixture; sym_delta; abs_out="$work/scratch-out-$n"; mkdir -p "$abs_out/onboarding" "$root/ext/cap"; ln -s "$root/ext/cap" "$abs_out/onboarding/spec.md"
+run effective --living living --change change --out "$abs_out"
+check "H2: the E3 symlink rules still apply inside an absolute --out" 'rc_eq 1 && has onboarding/spec.md && [ -L "$abs_out/onboarding/spec.md" ]'
+living_fixture; sym_delta; mkdir -p "$work/real-out-$n"; ln -s "$work/real-out-$n" "$work/link-out-$n"
+run effective --living living --change change --out "$work/link-out-$n/eff"
+check "H2: writes under an absolute --out go to its real path (ancestors are not checked)" 'rc_eq 0 && grep -q "Name length" "$work/real-out-$n/eff/onboarding/spec.md"'
+
+# ---- fix pass 5 (H3): clean checks the report's parent directories ----
+# Contract: every component of a report path's parent at or below the working directory must be a real
+# directory; otherwise exit 2 naming it, nothing deleted. A final-component symlink is removed as a link.
+clean_fixture; mkdir -p "$work/outside-h3-$n"; ln -s "$root/reports/keep.xml" "$work/outside-h3-$n/x.xml"; ln -s "$work/outside-h3-$n" "$root/reports/sub"
+run clean --reports reports/a.xml reports/sub/x.xml
+clean_refused "H3: a report whose parent directory is a symlink is refused, naming it, deleting nothing" "reports/sub"
+check "H3: the entry in the symlinked-to directory survives" '[ -L "$work/outside-h3-$n/x.xml" ] && [ -e "$root/reports/keep.xml" ]'
+clean_fixture; ln -s "$root/reports/keep.xml" "$root/reports/link.xml"
+run clean --reports reports/link.xml
+check "H3: a report whose final component is a symlink is removed as a link" 'rc_eq 0 && [ ! -e "$root/reports/link.xml" ] && [ ! -L "$root/reports/link.xml" ]'
+check "H3: the target of the removed link survives" '[ -e "$root/reports/keep.xml" ]'
+clean_fixture; mkdir -p "$work/outside-h3b-$n"; ln -s "$work/outside-h3b-$n" "$root/linkdir"
+printf 'reports = ["reports/a.xml", "linkdir/y.xml"]\n' > "$root/coverage.toml"; : > "$work/outside-h3b-$n/y.xml"
+run clean --config coverage.toml
+check "H3: a symlinked parent in the config's reports is refused, deleting nothing" 'rc_eq 2 && has linkdir && [ -e "$root/reports/a.xml" ] && [ -e "$work/outside-h3b-$n/y.xml" ]'
+
+# ---- fix pass 5 (H4): a [pending] key is a change name ----
+# Contract: a key must match ^[a-z0-9][a-z0-9-]*$, else exit 2 "malformed pending key" naming it. The
+# tasks.md lookup refuses a change directory reached through a symlink (exit 1 naming it).
+for badkey in '../../fixtures' 'a/b' '/abs' 'Feat'; do
+  notrim_fixture; two_layer_tasks openspec/changes/feat-x; mkdir -p "$root/fixtures"; two_layer_tasks fixtures
+  pcfg "\"$badkey\" = [\"onboarding/trim\"]"; ckc
+  check "H4: pending key \"$badkey\" exits 2 as a malformed pending key naming it" 'rc_eq 2 && has "malformed pending key" && has "$badkey" && lacks "ok:"'
+done
+notrim_fixture; two_layer_tasks openspec/changes/feat-x; pcfg 'feat-x = ["onboarding/trim"]
+"Bad_Key" = ["onboarding/trim"]'; ckc
+check "H4: one malformed key beside a valid one still exits 2" 'rc_eq 2 && has "malformed pending key" && has Bad_Key'
+notrim_fixture; mkdir -p "$root/ext" "$root/openspec/changes"; two_layer_tasks ext/feat-x; ln -s ../../ext/feat-x "$root/openspec/changes/feat-x"
+pcfg 'feat-x = ["onboarding/trim"]'; ckc
+check "H4: a change directory that is a symlink is refused naming it" 'rc_eq 1 && has feat-x && lacks "ok:"'
+notrim_fixture; mkdir -p "$root/ext" "$root/openspec/changes/archive"; two_layer_tasks ext/feat-x; ln -s ../../../ext/feat-x "$root/openspec/changes/archive/feat-x"
+pcfg 'feat-x = ["onboarding/trim"]'; ckc
+check "H4: an archived change directory that is a symlink is refused naming it" 'rc_eq 1 && has feat-x && lacks "ok:"'
+
+# ---- fix pass 5 (H5): repeated --change flags accumulate ----
+# Contract: `effective --change a --change b` uses both, the same as `--change a b`.
+two_changes; rm -rf "$root/eff-h5a" "$root/eff-h5b"
+run effective --living living --change c1 --change c2 --out eff-h5a
+check "H5: two repeated --change flags exit 0 and apply both changes in order" 'rc_eq 0 && grep -q "C2-BODY" "$root/eff-h5a/onboarding/spec.md" && grep -q "billing/sum" "$root/eff-h5a/billing/spec.md"'
+run effective --living living --change c1 c2 --out eff-h5b
+check "H5: repeated --change flags produce the same tree as one flag with two folders" 'rc_eq 0 && [ -d "$root/eff-h5a" ] && diff -r "$root/eff-h5a" "$root/eff-h5b" >/dev/null'
+two_changes; run effective --living living --change c1 --change c2
+check "H5: repeated --change flags on stdout include both changes" 'rc_eq 0 && has C2-BODY && has billing/refund && has billing/sum'
+
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
