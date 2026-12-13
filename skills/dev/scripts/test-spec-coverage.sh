@@ -1096,6 +1096,206 @@ clean_refused "clean: an absolute path in the config is refused, naming it, dele
 clean_fixture; printf 'reports = ["reports/a.xml", "../b.xml"]\n' > "$root/coverage.toml"; run clean --config coverage.toml
 clean_refused "clean: a .. path in the config is refused, naming it, deleting nothing" "../b.xml"
 
+# ---- fix pass 4 (E1): a blank status or result attribute is not passing ----
+# Contract: a present but empty or whitespace-only attribute exits 1 as "matching testcase not passing (<attr>=)"
+# (the value shown empty). An absent attribute is still fine.
+attrcase 'status="run" result=" "'
+check "blank: result=\" \" beside status=run exits 1 as not passing (result=)" 'rc_eq 1 && has_tok onboarding/trim#strips && has "matching testcase not passing (result=)"'
+attrcase 'result=""'
+check "blank: result=\"\" alone exits 1 as not passing (result=)" 'rc_eq 1 && has "matching testcase not passing (result=)"'
+attrcase 'status=""'
+check "blank: status=\"\" alone exits 1 as not passing (status=)" 'rc_eq 1 && has "matching testcase not passing (status=)"'
+attrcase 'status="   "'
+check "blank: a whitespace-only status exits 1 as not passing (status=)" 'rc_eq 1 && has "matching testcase not passing (status=)"'
+attrcase 'status="passed"'
+check "blank: guard, an absent result beside a passing status still passes" 'rc_eq 0'
+
+# ---- fix pass 4 (E2): pending only while the scenario's layer is outstanding ----
+# Contract: the change's sprint-contract.md (same folder as its tasks.md, active or archived) with a
+# `## :<layer>` section holding an `Evaluated at:` line means that layer is evaluated, and a pending ID
+# assigned to it is refused: "pending scenario's layer :<layer> of <key> already evaluated". A missing
+# contract, or one without that layer's section or line, leaves the layer outstanding.
+pend_fixture() { notrim_fixture; two_layer_tasks "$1"; pcfg 'feat-x = ["onboarding/trim"]'; }
+pend_fixture openspec/changes/feat-x
+printf '# Sprint contract\n\n## :backend\nEvaluated at: abc1234\n' > "$root/openspec/changes/feat-x/sprint-contract.md"; ckc
+check "evaluated: guard, a contract without the pending ID's layer section keeps it outstanding" 'rc_eq 0 && has "(1 pending)"'
+pend_fixture openspec/changes/feat-x
+printf '# Sprint contract\n\n## :backend\nEvaluated at: abc1234\n\n## :frontend\nContract text only.\n' > "$root/openspec/changes/feat-x/sprint-contract.md"; ckc
+check "evaluated: guard, a layer section without an Evaluated at: line keeps it outstanding" 'rc_eq 0 && has "(1 pending)"'
+pend_fixture openspec/changes/feat-x
+printf '# Sprint contract\n\n## :backend\nEvaluated at: abc1234\n\n## :frontend\nEvaluated at: def5678\n' > "$root/openspec/changes/feat-x/sprint-contract.md"; ckc
+check "evaluated: a pending ID whose layer has Evaluated at: is refused naming the layer and change" 'rc_eq 1 && has "pending scenario'"'"'s layer :frontend of feat-x already evaluated" && lacks "ok:"'
+pend_fixture openspec/changes/feat-x
+printf '# Sprint contract\n\n## :frontend\nEvaluated at: def5678\n\n## :backend\nNot yet evaluated.\n' > "$root/openspec/changes/feat-x/sprint-contract.md"; ckc
+check "evaluated: only the assigned layer's section counts (frontend evaluated, section first)" 'rc_eq 1 && has "layer :frontend of feat-x already evaluated"'
+pend_fixture openspec/changes/feat-x
+printf '# Sprint contract\n\n## :backend\nEvaluated at: abc1234\n\n## :frontend\nNot yet.\n\n## :docs\nEvaluated at: 9999999\n' > "$root/openspec/changes/feat-x/sprint-contract.md"; ckc
+check "evaluated: an Evaluated at: line in another layer's section does not evaluate this layer" 'rc_eq 0 && has "(1 pending)"'
+pend_fixture openspec/changes/archive/feat-x
+printf '# Sprint contract\n\n## :backend\nEvaluated at: abc1234\n\n## :frontend\nEvaluated at: def5678\n' > "$root/openspec/changes/archive/feat-x/sprint-contract.md"; ckc
+check "evaluated: an archived change with a fully evaluated contract refuses the pending ID" 'rc_eq 1 && has "layer :frontend of feat-x already evaluated"'
+pend_fixture openspec/changes/feat-x
+printf '# Sprint contract\n\n## :backend\nEvaluated at: abc1234\n\n## :frontend\nEvaluated at: def5678\n' > "$root/openspec/changes/feat-x/sprint-contract.md"
+src "$root/tests/a.txt" "${base_tokens[@]}"; junit "$root/reports/j.xml" "${base_pass[@]}"; ckc
+check "evaluated: a pending ID with a passing token is refused too once its layer is evaluated" 'rc_eq 1 && has "layer :frontend of feat-x already evaluated"'
+
+# ---- fix pass 4 (E3): no writes or reads through symlinks in the spec trees ----
+# Contract: merge (living tree) and effective --out (output tree) refuse, exit 1 naming the path and writing
+# nothing, when the living spec directory, a capability directory or spec.md in it, the --out directory or
+# anything inside it that would be written, or a change delta's spec.md is a symlink. Targets stay in the
+# case's own temp root, and no file they point at is modified.
+sym_delta() { delta <<'EOF'
+## ADDED Requirements
+
+### Requirement: Name length
+The system SHALL cap names at 80 characters.
+
+#### Scenario: [onboarding/too-long] Name too long
+- **WHEN** the name exceeds 80 characters
+- **THEN** the form is rejected
+EOF
+}
+sym_refused() { # description, offender : effective --out and merge both exit 1, name it, change nothing, create no --out
+  local desc="$1" off="$2" before after ok=1
+  before=$(tree_hash "$root")
+  run effective --living living --change change --out eff-s
+  rc_eq 1 || ok=0; has "$off" || ok=0
+  [ ! -e "$root/eff-s" ] || ok=0
+  after=$(tree_hash "$root"); [ "$before" = "$after" ] || ok=0
+  if [ "$ok" = 1 ]; then pass=$((pass + 1)); echo "ok   $desc (effective --out)"; else fail=$((fail + 1)); echo "FAIL $desc (effective --out, rc=$rc)"; fi
+  ok=1
+  mg; rc_eq 1 || ok=0; has "$off" || ok=0
+  after=$(tree_hash "$root"); [ "$before" = "$after" ] || ok=0
+  if [ "$ok" = 1 ]; then pass=$((pass + 1)); echo "ok   $desc (merge)"; else fail=$((fail + 1)); echo "FAIL $desc (merge, rc=$rc)"; fi
+}
+living_fixture; sym_delta; mkdir -p "$root/ext"
+cp "$root/living/onboarding/spec.md" "$root/ext/target.md"; rm "$root/living/onboarding/spec.md"; ln -s ../../ext/target.md "$root/living/onboarding/spec.md"
+sym_refused "symlink: a living capability spec.md symlinked is refused" "onboarding/spec.md"
+check "symlink: the living spec.md target is unchanged and the link remains" '[ -L "$root/living/onboarding/spec.md" ] && ! grep -q "Name length" "$root/ext/target.md"'
+living_fixture; sym_delta; mkdir -p "$root/ext"
+mv "$root/living/onboarding" "$root/ext/onboarding"; ln -s ../ext/onboarding "$root/living/onboarding"
+sym_refused "symlink: a living capability directory symlinked is refused" "onboarding"
+check "symlink: the symlinked capability directory's spec.md is unchanged" '[ -L "$root/living/onboarding" ] && ! grep -q "Name length" "$root/ext/onboarding/spec.md"'
+living_fixture; sym_delta; mkdir -p "$root/ext"
+mv "$root/living" "$root/ext/living"; ln -s ext/living "$root/living"
+sym_refused "symlink: the living spec directory itself symlinked is refused" "living"
+check "symlink: the symlinked living tree is unchanged" '[ -L "$root/living" ] && ! grep -q "Name length" "$root/ext/living/onboarding/spec.md"'
+living_fixture; sym_delta; mkdir -p "$root/ext"
+cp "$root/change/specs/onboarding/spec.md" "$root/ext/delta.md"; rm "$root/change/specs/onboarding/spec.md"; ln -s ../../../ext/delta.md "$root/change/specs/onboarding/spec.md"
+sym_refused "symlink: a change delta spec.md symlinked is refused" "onboarding/spec.md"
+living_fixture; sym_delta; mkdir -p "$root/ext/outdir"; rm -rf "$root/eff-s"; ln -s ext/outdir "$root/eff-s"
+before=$(tree_hash "$root")
+run effective --living living --change change --out eff-s
+check "symlink: --out existing as a symlink is refused naming it" 'rc_eq 1 && has eff-s'
+check "symlink: nothing is written through the --out symlink" '[ -L "$root/eff-s" ] && [ -z "$(ls -A "$root/ext/outdir")" ] && [ "$before" = "$(tree_hash "$root")" ]'
+living_fixture; sym_delta; mkdir -p "$root/ext/cap" "$root/eff-s"; ln -s ../ext/cap "$root/eff-s/onboarding"
+before=$(tree_hash "$root")
+run effective --living living --change change --out eff-s
+check "symlink: a symlinked capability directory inside --out is refused naming it" 'rc_eq 1 && has onboarding'
+check "symlink: nothing is written through the symlinked --out capability directory" '[ -z "$(ls -A "$root/ext/cap")" ] && [ "$before" = "$(tree_hash "$root")" ]'
+living_fixture; sym_delta; mkdir -p "$root/eff-s/onboarding" "$root/ext"; : > "$root/ext/out.md"; ln -s ../../ext/out.md "$root/eff-s/onboarding/spec.md"
+before=$(tree_hash "$root")
+run effective --living living --change change --out eff-s
+check "symlink: a symlinked spec.md inside --out is refused naming it" 'rc_eq 1 && has onboarding/spec.md'
+check "symlink: nothing is written through the symlinked --out spec.md" '[ ! -s "$root/ext/out.md" ] && [ "$before" = "$(tree_hash "$root")" ]'
+
+# ---- fix pass 4 (E4): one requirement name is a target only once per delta ----
+# Contract: within one capability delta, a requirement name that appears more than once across MODIFIED
+# blocks, REMOVED entries and RENAMED FROMs is refused (merge and effective), exit 1, named, nothing written.
+living_fixture
+delta <<'EOF'
+## MODIFIED Requirements
+
+### Requirement: Name trimming
+The system SHALL trim outer whitespace (FIRST-BODY).
+
+#### Scenario: [onboarding/trim] Whitespace trimmed
+- **WHEN** a
+- **THEN** b
+
+### Requirement: Name trimming
+The system SHALL trim inner whitespace (SECOND-BODY).
+
+#### Scenario: [onboarding/trim-b] Inner whitespace trimmed
+- **WHEN** a
+- **THEN** b
+EOF
+refused "repeat: two MODIFIED blocks for one requirement are refused" "Name trimming"
+living_fixture
+delta <<'EOF'
+## MODIFIED Requirements
+
+### Requirement: Name trimming
+The system SHALL trim names (MODIFIED-BODY).
+
+#### Scenario: [onboarding/trim] Whitespace trimmed
+- **WHEN** a
+- **THEN** b
+
+## REMOVED Requirements
+
+### Requirement: Name trimming
+**Reason**: x.
+**Migration**: none.
+EOF
+refused "repeat: a requirement both MODIFIED and REMOVED is refused" "Name trimming"
+check "repeat: a requirement both MODIFIED and REMOVED is refused for the repetition, not as a missing target" 'rc_eq 1 && lacks "not found"'
+living_fixture
+delta <<'EOF'
+## REMOVED Requirements
+
+### Requirement: Name trimming
+**Reason**: x.
+**Migration**: none.
+
+### Requirement: Name trimming
+**Reason**: y.
+**Migration**: none.
+EOF
+refused "repeat: the same requirement REMOVED twice is refused" "Name trimming"
+check "repeat: the same requirement REMOVED twice is refused for the repetition, not as a missing target" 'rc_eq 1 && lacks "not found"'
+living_fixture
+delta <<'EOF'
+## REMOVED Requirements
+
+### Requirement: Name validation
+**Reason**: x.
+**Migration**: none.
+
+## RENAMED Requirements
+- FROM: `### Requirement: Name validation`
+- TO: `### Requirement: Name checks`
+EOF
+refused "repeat: a requirement both REMOVED and RENAMED FROM is refused" "Name validation"
+check "repeat: a requirement both REMOVED and RENAMED FROM is refused for the repetition, not as a missing target" 'rc_eq 1 && lacks "not found"'
+living_fixture
+delta <<'EOF'
+## RENAMED Requirements
+- FROM: `### Requirement: Name validation`
+- TO: `### Requirement: Name checks`
+- FROM: `### Requirement: Name validation`
+- TO: `### Requirement: Name checks again`
+EOF
+refused "repeat: the same requirement as RENAMED FROM twice is refused" "Name validation"
+check "repeat: the same requirement as RENAMED FROM twice is refused for the repetition, not as a missing target" 'rc_eq 1 && lacks "not found"'
+living_fixture
+delta <<'EOF'
+## MODIFIED Requirements
+
+### Requirement: Name validation
+The system SHALL reject blank names (MODIFIED-BODY).
+
+#### Scenario: [onboarding/empty-name] Blank name
+- **WHEN** the name is blank
+- **THEN** the form is rejected
+
+## RENAMED Requirements
+- FROM: `### Requirement: Name validation`
+- TO: `### Requirement: Name checks`
+EOF
+refused "repeat: a requirement both MODIFIED and RENAMED FROM is refused" "Name validation"
+check "repeat: a requirement both MODIFIED and RENAMED FROM is refused for the repetition, not as a missing target" 'rc_eq 1 && lacks "not found"'
+
 
 echo
 echo "$pass passed, $fail failed"
