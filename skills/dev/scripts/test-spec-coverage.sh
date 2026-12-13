@@ -1064,7 +1064,9 @@ check "effective: --out is created when a change folder holds no capability delt
 # Contract: `clean --config FILE` or `clean --reports PATH...`. Paths are validated as check validates them
 # (relative, no .., inside the working directory after symlinks) and a directory is refused too; any refusal
 # exits 2, names the path and deletes nothing. Missing files are fine. Exit 0 prints the removed paths.
-clean_fixture() { new_root; : > "$root/reports/a.xml"; : > "$root/reports/b.xml"; : > "$root/reports/keep.xml"; }
+# fix pass 6 (J1): an existing report must parse as XML with a testsuites/testsuite root, so these fixtures are minimal JUnit.
+valid_xml() { printf '<testsuites/>\n' > "$1"; }
+clean_fixture() { new_root; valid_xml "$root/reports/a.xml"; valid_xml "$root/reports/b.xml"; valid_xml "$root/reports/keep.xml"; }
 clean_refused() { # description, offender : exit 2, offender named, no report deleted, no usage error
   local desc="$1" off="$2" ok=1 f
   rc_eq 2 || ok=0; has "$off" || ok=0; lacks "invalid choice" || ok=0
@@ -1085,7 +1087,7 @@ clean_fixture; run clean --reports reports/a.xml "$root/reports/b.xml"
 clean_refused "clean: an absolute path is refused, naming it, deleting nothing (even the valid one)" "$root/reports/b.xml"
 clean_fixture; run clean --reports reports/a.xml reports/../reports/b.xml
 clean_refused "clean: a path with a .. component is refused, naming it, deleting nothing" "reports/../reports/b.xml"
-clean_fixture; : > "$work/outside-clean-$n.xml"; ln -s "$work/outside-clean-$n.xml" "$root/reports/link.xml"; run clean --reports reports/a.xml reports/link.xml
+clean_fixture; valid_xml "$work/outside-clean-$n.xml"; ln -s "$work/outside-clean-$n.xml" "$root/reports/link.xml"; run clean --reports reports/a.xml reports/link.xml
 clean_refused "clean: a symlink escaping the working directory is refused, naming it, deleting nothing" "reports/link.xml"
 check "clean: the escaped target and the link both survive" '[ -e "$work/outside-clean-$n.xml" ] && [ -L "$root/reports/link.xml" ]'
 clean_fixture; mkdir -p "$root/reports/sub"; : > "$root/reports/sub/inner.xml"; run clean --reports reports/a.xml reports/sub
@@ -1432,7 +1434,7 @@ run clean --reports reports/link.xml
 check "H3: a report whose final component is a symlink is removed as a link" 'rc_eq 0 && [ ! -e "$root/reports/link.xml" ] && [ ! -L "$root/reports/link.xml" ]'
 check "H3: the target of the removed link survives" '[ -e "$root/reports/keep.xml" ]'
 clean_fixture; mkdir -p "$work/outside-h3b-$n"; ln -s "$work/outside-h3b-$n" "$root/linkdir"
-printf 'reports = ["reports/a.xml", "linkdir/y.xml"]\n' > "$root/coverage.toml"; : > "$work/outside-h3b-$n/y.xml"
+printf 'reports = ["reports/a.xml", "linkdir/y.xml"]\n' > "$root/coverage.toml"; valid_xml "$work/outside-h3b-$n/y.xml"
 run clean --config coverage.toml
 check "H3: a symlinked parent in the config's reports is refused, deleting nothing" 'rc_eq 2 && has linkdir && [ -e "$root/reports/a.xml" ] && [ -e "$work/outside-h3b-$n/y.xml" ]'
 
@@ -1464,6 +1466,123 @@ check "H5: repeated --change flags produce the same tree as one flag with two fo
 two_changes; run effective --living living --change c1 --change c2
 check "H5: repeated --change flags on stdout include both changes" 'rc_eq 0 && has C2-BODY && has billing/refund && has billing/sum'
 
+
+# ---- fix pass 6 (J1): clean deletes only reports ----
+# Contract: before deleting anything (all-or-nothing, exit 2 naming the path) a report path must end in
+# `.xml`, have no component starting with `.`, not lie under `openspec/`, and, when the file exists, parse
+# as XML whose root element's local name is `testsuites` or `testsuite`. Missing files are fine. `check`
+# applies the same path rules (not the content rule) to `reports`.
+j1_refused() { # description, offender, survivor-file : clean refuses, names offender, deletes nothing
+  local desc="$1" off="$2" surv="$3" ok=1 f
+  rc_eq 2 || ok=0; has "$off" || ok=0
+  [ -e "$root/$surv" ] || ok=0
+  for f in a keep; do [ -e "$root/reports/$f.xml" ] || ok=0; done
+  if [ "$ok" = 1 ]; then pass=$((pass + 1)); echo "ok   $desc"; else fail=$((fail + 1)); echo "FAIL $desc (rc=$rc)"; fi
+}
+clean_fixture; mkdir -p "$root/.git"; valid_xml "$root/.git/index"
+run clean --reports reports/a.xml .git/index
+j1_refused "J1: clean refuses .git/index, naming it, deleting nothing" .git/index .git/index
+clean_fixture; mkdir -p "$root/.hidden"; valid_xml "$root/.hidden/r.xml"
+run clean --reports reports/a.xml .hidden/r.xml
+j1_refused "J1: clean refuses a hidden directory component (.hidden/r.xml)" .hidden/r.xml .hidden/r.xml
+clean_fixture; valid_xml "$root/reports/.r.xml"
+run clean --reports reports/a.xml reports/.r.xml
+j1_refused "J1: clean refuses a hidden file name (reports/.r.xml)" reports/.r.xml reports/.r.xml
+clean_fixture; mkdir -p "$root/src"; printf 'print(1)\n' > "$root/src/app.py"
+run clean --reports reports/a.xml src/app.py
+j1_refused "J1: clean refuses src/app.py (not .xml), the file survives" src/app.py src/app.py
+clean_fixture; mkdir -p "$root/openspec/specs/x"; printf '# x\n' > "$root/openspec/specs/x/spec.md"
+run clean --reports reports/a.xml openspec/specs/x/spec.md
+j1_refused "J1: clean refuses openspec/specs/x/spec.md, the file survives" openspec/specs/x/spec.md openspec/specs/x/spec.md
+clean_fixture; mkdir -p "$root/openspec/reports"; valid_xml "$root/openspec/reports/r.xml"
+run clean --reports reports/a.xml openspec/reports/r.xml
+j1_refused "J1: clean refuses a valid .xml report under openspec/" openspec/reports/r.xml openspec/reports/r.xml
+clean_fixture; printf '<notes><n/></notes>\n' > "$root/reports/notes.xml"
+run clean --reports reports/a.xml reports/notes.xml
+j1_refused "J1: clean refuses an existing .xml whose root is <notes>, the file survives" reports/notes.xml reports/notes.xml
+clean_fixture; printf 'this is not xml <<<\n' > "$root/reports/bad.xml"
+run clean --reports reports/a.xml reports/bad.xml
+j1_refused "J1: clean refuses an existing .xml that does not parse, the file survives" reports/bad.xml reports/bad.xml
+clean_fixture; : > "$root/reports/empty.xml"
+run clean --reports reports/a.xml reports/empty.xml
+j1_refused "J1: clean refuses an empty existing .xml, the file survives" reports/empty.xml reports/empty.xml
+clean_fixture; printf '<testsuite name="s"/>\n' > "$root/reports/one.xml"; printf '<?xml version="1.0"?>\n<testsuites><testsuite><testcase name="t"/></testsuite></testsuites>\n' > "$root/reports/real.xml"
+run clean --reports reports/one.xml reports/real.xml reports/never-ran.xml
+check "J1: clean still removes real JUnit reports (testsuite root, testsuites root) and ignores a missing one" 'rc_eq 0 && [ ! -e "$root/reports/one.xml" ] && [ ! -e "$root/reports/real.xml" ] && [ -e "$root/reports/keep.xml" ]'
+clean_fixture; printf 'reports = ["reports/a.xml", "reports/notes.xml"]\n' > "$root/coverage.toml"; printf '<notes/>\n' > "$root/reports/notes.xml"
+run clean --config coverage.toml
+check "J1: a refused config report deletes none of the others" 'rc_eq 2 && has reports/notes.xml && [ -e "$root/reports/a.xml" ] && [ -e "$root/reports/notes.xml" ]'
+# check applies the path rules (not the content rule) to reports
+base; mkdir -p "$root/.hidden"; junit "$root/.hidden/r.xml" "${base_pass[@]}"
+run check --spec spec --sources 'tests/*.txt' --reports .hidden/r.xml --not-before "$nb"
+check "J1: check refuses a report under a hidden directory, exit 2 naming it" 'rc_eq 2 && has .hidden/r.xml && lacks "ok:"'
+base; junit "$root/reports/j.txt" "${base_pass[@]}"
+run check --spec spec --sources 'tests/*.txt' --reports reports/j.txt --not-before "$nb"
+check "J1: check refuses a report that does not end in .xml, exit 2 naming it" 'rc_eq 2 && has reports/j.txt && lacks "ok:"'
+base; mkdir -p "$root/openspec/reports"; junit "$root/openspec/reports/j.xml" "${base_pass[@]}"
+run check --spec spec --sources 'tests/*.txt' --reports openspec/reports/j.xml --not-before "$nb"
+check "J1: check refuses a report under openspec/, exit 2 naming it" 'rc_eq 2 && has openspec/reports/j.xml && lacks "ok:"'
+base; junit "$root/reports/.j.xml" "${base_pass[@]}"; printf 'reports = ["reports/.j.xml"]\nsources = ["tests/*.txt"]\n' > "$root/coverage.toml"
+run check --config coverage.toml --spec spec --not-before "$nb"
+check "J1: check refuses a hidden report named in the config, exit 2 naming it" 'rc_eq 2 && has reports/.j.xml && lacks "ok:"'
+base; printf '<notes/>\n' > "$root/reports/j.xml"
+run check --spec spec --sources 'tests/*.txt' --reports reports/j.xml --not-before "$nb"
+check "J1: check does not apply the content rule (a <notes> report is a coverage failure, not a path refusal)" 'rc_eq 1 && lacks "relative path"'
+
+# ---- fix pass 6 (J2): namespaced JUnit ----
+# Contract: element matching uses local names, so default- or prefix-namespaced testsuites/testsuite/testcase
+# and namespaced failure/error/skipped children read exactly like un-namespaced ones.
+base; junit "$root/reports/j.xml" "${base_pass[@]}"; sed -i 's|<testsuites>|<testsuites xmlns="urn:example:junit">|' "$root/reports/j.xml"; ck
+check "J2: a fully default-namespaced passing report exits 0" 'rc_eq 0'
+base
+cat > "$root/reports/j.xml" <<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<j:testsuites xmlns:j="urn:example:junit">
+<j:testsuite name="suite">
+<j:testcase classname="c" name="onboarding/empty-name#rejects-blank rejects blank"/>
+<j:testcase classname="c" name="onboarding/long-name#limit long names"/>
+<j:testcase classname="c" name="onboarding/trim#strips trims"/>
+</j:testsuite>
+</j:testsuites>
+XML
+ck
+check "J2: a fully prefix-namespaced passing report exits 0" 'rc_eq 0'
+base; junit "$root/reports/j.xml" "${base_pass[@]}"
+sed -i 's|</testsuite>|<n:testcase xmlns:n="urn:example:junit" classname="c" name="onboarding/trim#strips again"><n:failure message="boom">trace</n:failure></n:testcase></testsuite>|' "$root/reports/j.xml"; ck
+check "J2: a failing namespaced testcase beside a passing plain one with the same token exits 1 as failed" 'rc_eq 1 && has_tok onboarding/trim#strips && has "failed"'
+base; junit "$root/reports/j.xml" "${base_pass[@]}"
+sed -i 's|</testsuite>|<n:testcase xmlns:n="urn:example:junit" classname="c" name="onboarding/trim#strips again"><n:error message="boom">trace</n:error></n:testcase></testsuite>|' "$root/reports/j.xml"; ck
+check "J2: an errored namespaced testcase beside a passing plain one exits 1 as errored" 'rc_eq 1 && has_tok onboarding/trim#strips && has "errored"'
+base; junit "$root/reports/j.xml" "${base_pass[0]}" "${base_pass[1]}"
+sed -i 's|</testsuite>|<testcase classname="c" name="onboarding/trim#strips trims"><s:skipped xmlns:s="urn:example:junit" message="s"/></testcase></testsuite>|' "$root/reports/j.xml"; ck
+check "J2: a namespaced <skipped/> child on a plain testcase fails as skipped" 'rc_eq 1 && has_tok onboarding/trim#strips && has "skipped"'
+base; junit "$root/reports/j.xml" "${base_pass[0]}" "${base_pass[1]}" "onboarding/trim#strips trims|skip"; sed -i 's|<testsuites>|<testsuites xmlns="urn:example:junit">|' "$root/reports/j.xml"; ck
+check "J2: a fully namespaced report with a <skipped/> child fails as skipped" 'rc_eq 1 && has_tok onboarding/trim#strips && has "skipped"'
+base; junit "$root/reports/j.xml" "${base_pass[0]}" "${base_pass[1]}" "onboarding/trim#strips trims|fail"; sed -i 's|<testsuites>|<testsuites xmlns="urn:example:junit">|' "$root/reports/j.xml"; ck
+check "J2: a fully namespaced report with a <failure> child fails as failed" 'rc_eq 1 && has_tok onboarding/trim#strips && has "failed"'
+
+# ---- fix pass 6 (J3): whole IDs on Scenarios: lines ----
+# Contract: each entry on a `Scenarios:` line (split on commas and whitespace, backticks removed) must fully
+# match [a-z0-9-]+/[a-z0-9-]+; any other entry makes the pending lookup refuse (exit 1 "malformed Scenarios
+# entry" naming the entry and the change). A pending ID must equal a whole entry.
+j3_tasks() { # entries for the later layer's Scenarios: line
+  mkdir -p "$root/openspec/changes/feat-x"
+  printf '# Tasks\n\n## :backend\nScenarios: onboarding/empty-name, onboarding/long-name\n\n## :frontend\nScenarios: %s\n' "$1" > "$root/openspec/changes/feat-x/tasks.md"
+}
+for bad in 'onboarding/trim_extra' 'onboarding/trim.' 'Onboarding/trim'; do
+  notrim_fixture; j3_tasks "onboarding/trim $bad"; pcfg 'feat-x = ["onboarding/trim"]'; ckc
+  check "J3: Scenarios entry \"$bad\" is refused as malformed, naming it and the change" 'rc_eq 1 && has "malformed Scenarios entry" && has "$bad" && has feat-x && lacks "ok:"'
+done
+notrim_fixture; j3_tasks 'onboarding/trim_extra'; pcfg 'feat-x = ["onboarding/trim"]'; ckc
+check "J3: a malformed entry does not leave its prefix as an authorized ID" 'rc_eq 1 && has "malformed Scenarios entry" && lacks "ok:"'
+notrim_fixture; j3_tasks 'onboarding/trimmed'; pcfg 'feat-x = ["onboarding/trim"]'; ckc
+check "J3: Scenarios: a/bc does not authorize a/b" 'rc_eq 1 && has onboarding/trim && has "not assigned to a later layer of feat-x"'
+notrim_fixture; j3_tasks '`onboarding/trim`, onboarding/other'; pcfg 'feat-x = ["onboarding/trim"]'; ckc
+check "J3: comma-separated backticked entries still work" 'rc_eq 0 && has "(1 pending)"'
+notrim_fixture; j3_tasks 'onboarding/other   `onboarding/trim`'; pcfg 'feat-x = ["onboarding/trim"]'; ckc
+check "J3: space-separated backticked entries still work" 'rc_eq 0 && has "(1 pending)"'
+notrim_fixture; j3_tasks 'onboarding/trim,onboarding/other'; pcfg 'feat-x = ["onboarding/trim"]'; ckc
+check "J3: entries separated by a bare comma still work" 'rc_eq 0 && has "(1 pending)"'
 
 echo
 echo "$pass passed, $fail failed"
