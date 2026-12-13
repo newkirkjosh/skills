@@ -29,8 +29,8 @@ When the evaluator runs, I want every scenario proven by executed, passing tests
 - [ ] Tokens follow one grammar (`[a-z0-9-]+/[a-z0-9-]+#[a-z0-9-]+`), match as whole tokens only (`a/b#k` never matches inside `a/b-c#k`, `a/b#kk` or `a/b#k_x`), and a token repeated in source fails; output names each offending scenario ID and the reason; it exits 0 only when every scenario passes.
 - [ ] The evaluator runs the checker before its verdict; a checker failure makes the verdict FAIL; a missing `openspec/coverage.toml`, or no fresh report at all, makes it INCOMPLETE (a partial report set is a FAIL), and the coordinator's stop suggests the setup playbook's draft PR.
 - [ ] The script ships with an offline test covering a pass, a missing test, a skipped test hidden by a passing one, a parameterized test with a failing instance, a second tagged test that never ran beside a passing one, a stale report, whole-token matching, a duplicate ID introduced by MODIFIED, a REMOVED requirement that no longer needs tests, and each refused merge.
-- [ ] A testcase whose `status` or `result` says it did not run (such as `notrun`) fails like a skipped one, and a token found only in a report fails when it names an unknown scenario or its testcase did not pass.
-- [ ] In a layered change, scenarios assigned to later layers are listed in `pending` in `openspec/coverage.toml` and need no source token until their layer lands; a pending ID that is not in the spec fails.
+- [ ] A testcase whose `status` or `result` attribute is not a passing value (each present attribute is checked; `notrun` counts as skipped) fails, and a token found only in a report fails when it names an unknown scenario or its testcase did not pass.
+- [ ] In a layered change, scenarios assigned to later layers are listed under the change's key in the `[pending]` table of `openspec/coverage.toml` and need no source token until their layer lands; a pending ID fails when it is not in the spec or not on the `Scenarios:` line of a later layer in that change's `tasks.md`.
 
 ## Story 4
 When a project is set up for `dev`, I want the checks wired into CI, so a PR can't merge with an unproven scenario.

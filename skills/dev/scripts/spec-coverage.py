@@ -5,7 +5,8 @@ Subcommands (run as `python3 -I spec-coverage.py <subcommand>`):
   effective --living DIR [--change DIR ...] [--out DIR]
   merge     --living DIR --change DIR
   check     --spec DIR [--config FILE] [--sources GLOB...] [--reports FILE...]
-            [--pending ID...] [--not-before EPOCH]
+            [--not-before EPOCH]
+  clean     (--config FILE | --reports FILE...)
 
 Spec directories hold `<capability>/spec.md`; a change folder holds
 `specs/<capability>/spec.md` deltas. A change folder whose `specs/` holds only a
@@ -34,6 +35,11 @@ SCEN_RE = re.compile(r"^####\s+Scenario:\s*(.*?)\s*$")
 FROM_RE = re.compile(r"^\s*-\s*FROM:\s*`?###\s*Requirement:\s*(.+?)\s*`?\s*$")
 TO_RE = re.compile(r"^\s*-\s*TO:\s*`?###\s*Requirement:\s*(.+?)\s*`?\s*$")
 NOT_RUN = {"notrun", "not_run", "not-run", "skipped", "suppressed", "disabled", "ignored", "pending"}
+PASS_ATTR = {"run", "ran", "executed", "pass", "passed", "success", "succeeded", "ok", "completed"}
+FAIL_ATTR = {"fail", "failed", "failure"}
+ERROR_ATTR = {"error", "errored", "broken"}
+LAYER_RE = re.compile(r"^##\s+:(\S+)")
+SCEN_LINE_RE = re.compile(r"^\s*Scenarios:\s*(.*)$")
 ID_LINE_RE = re.compile(r"^\s*ID:\s*(\S+)\s*$")
 
 
@@ -129,6 +135,8 @@ def parse_delta(text):
                 else:
                     ops["RENAMED"].append((pending_from, tm.group(1)))
                     pending_from = None
+            elif line.strip():
+                ops["PROBLEMS"].append(f"RENAMED section line not recognised: {line.strip()}")
             continue
         if section is None:
             continue
@@ -266,6 +274,7 @@ def cmd_effective(args):
             print(p)
         return 1
     if args.out:
+        os.makedirs(args.out, exist_ok=True)
         write_tree(args.out, caps)
         print(f"wrote {len(caps)} capabilities to {args.out}")
     else:
@@ -300,41 +309,111 @@ def expand(patterns):
     return files
 
 
+def load_config(path):
+    """(config dict, None) or (None, error message)."""
+    if not path:
+        return {}, None
+    if not os.path.isfile(path):
+        return None, f"config file missing: {path}"
+    try:
+        with open(path, "rb") as f:
+            return tomllib.load(f), None
+    except (OSError, tomllib.TOMLDecodeError) as e:
+        return None, f"config file unreadable: {path}: {e}"
+
+
+def as_list(v):
+    return [v] if isinstance(v, str) else v
+
+
+def validate_paths(entries, reports, forbid_dir=False):
+    """Error message for the first unsafe entry, or None.
+
+    Entries must be relative with no `..`; each report must resolve (symlinks
+    included) inside the working directory, and with forbid_dir not be a directory."""
+    for entry in entries:
+        parts = re.split(r"[\\/]+", entry)
+        if os.path.isabs(entry) or ".." in parts:
+            return f"path must be relative and stay inside the working directory: {entry}"
+    cwd = os.path.realpath(os.getcwd())
+    for r in reports:
+        if os.path.commonpath([cwd, os.path.realpath(r)]) != cwd:
+            return f"report resolves outside the working directory: {r}"
+        if forbid_dir and os.path.isdir(r):
+            return f"report path is a directory: {r}"
+    return None
+
+
+def cmd_clean(args):
+    cfg, err = load_config(args.config)
+    if err:
+        print(f"refused: {err}")
+        return 2
+    reports = as_list(args.reports if args.reports else cfg.get("reports", []))
+    if not reports:
+        print("refused: no reports declared (config key `reports` or --reports)")
+        return 2
+    err = validate_paths(reports, reports, forbid_dir=True)
+    if err:
+        print(f"refused: nothing deleted: {err}")
+        return 2
+    removed = []
+    for r in reports:
+        if os.path.lexists(r):
+            os.remove(r)
+            removed.append(r)
+    for r in removed:
+        print(f"removed: {r}")
+    if not removed:
+        print("nothing to remove")
+    return 0
+
+
+def read_layers(tasks_path):
+    """[(layer, set of scenario IDs)] in order, from a change's tasks.md."""
+    layers = []
+    for line in read(tasks_path).splitlines():
+        lm = LAYER_RE.match(line)
+        if lm:
+            layers.append((lm.group(1), set()))
+            continue
+        sm = SCEN_LINE_RE.match(line)
+        if sm and layers:
+            layers[-1][1].update(re.findall(r"[a-z0-9-]+/[a-z0-9-]+", sm.group(1)))
+    return layers
+
+
+def find_tasks(key):
+    for base in (os.path.join("openspec", "changes", key), os.path.join("openspec", "changes", "archive", key)):
+        p = os.path.join(base, "tasks.md")
+        if os.path.isfile(p):
+            return p
+    return None
+
+
 def cmd_check(args):
     if not os.path.isdir(args.spec):
         print(f"no evidence: spec directory missing: {args.spec}")
         return 2
-    cfg = {}
-    if args.config:
-        if not os.path.isfile(args.config):
-            print(f"no evidence: config file missing: {args.config}")
+    cfg, err = load_config(args.config)
+    if err:
+        print(f"no evidence: {err}")
+        return 2
+    source_globs = as_list(args.sources if args.sources else cfg.get("sources", []))
+    reports = as_list(args.reports if args.reports else cfg.get("reports", []))
+    pending_cfg = cfg.get("pending", {})
+    if not isinstance(pending_cfg, dict):
+        print("no evidence: config `pending` must be a table of <change> = [scenario IDs], "
+              f"not a flat value: {args.config}")
+        return 2
+    for key, ids in pending_cfg.items():
+        if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
+            print(f"no evidence: config pending.{key} must be an array of scenario IDs: {args.config}")
             return 2
-        try:
-            with open(args.config, "rb") as f:
-                cfg = tomllib.load(f)
-        except (OSError, tomllib.TOMLDecodeError) as e:
-            print(f"no evidence: config file unreadable: {args.config}: {e}")
-            return 2
-    source_globs = args.sources if args.sources else cfg.get("sources", [])
-    reports = args.reports if args.reports else cfg.get("reports", [])
-    if isinstance(source_globs, str):
-        source_globs = [source_globs]
-    if isinstance(reports, str):
-        reports = [reports]
-    pending = args.pending if args.pending is not None else cfg.get("pending", [])
-    if isinstance(pending, str):
-        pending = [pending]
-    for entry in [*source_globs, *reports]:
-        parts = re.split(r"[\\/]+", entry)
-        if os.path.isabs(entry) or ".." in parts:
-            print(f"no evidence: path must be relative and stay inside the working directory: {entry}")
-            return 2
-    cwd = os.path.realpath(os.getcwd())
-    for r in reports:
-        real = os.path.realpath(r)
-        if os.path.commonpath([cwd, real]) != cwd:
-            print(f"no evidence: report resolves outside the working directory: {r}")
-            return 2
+    err = validate_paths([*source_globs, *reports], reports)
+    if err:
+        print(f"no evidence: {err}")
+        return 2
     if not reports:
         print("no evidence: no reports declared (config key `reports` or --reports)")
         return 2
@@ -391,10 +470,20 @@ def cmd_check(args):
             scen_with_token.add(sid)
         else:
             problems.append(f"{tok}: token names unknown scenario {sid}")
-    pending_set = set(pending)
-    for sid in sorted(pending_set):
-        if sid not in spec_ids:
-            problems.append(f"{sid}: pending scenario not in spec")
+    pending_set = set()
+    for key in sorted(pending_cfg):
+        tasks = find_tasks(key)
+        if tasks is None:
+            problems.append(f"{key}: pending change not found: {key}")
+            continue
+        later = set().union(*(ids for _, ids in read_layers(tasks)[1:]))
+        for sid in sorted(set(pending_cfg[key])):
+            if sid not in spec_ids:
+                problems.append(f"{sid}: pending scenario not in spec")
+            elif sid not in later:
+                problems.append(f"{sid}: pending scenario not assigned to a later layer of {key}")
+            else:
+                pending_set.add(sid)
     for sid in sorted(spec_ids):
         if sid not in scen_with_token and sid not in pending_set:
             problems.append(f"{sid}: no test token in sources")
@@ -408,16 +497,29 @@ def cmd_check(args):
             problems.append(f"{r}: report unreadable: {e}")
             continue
         for tc in root.iter("testcase"):
-            status = "pass"
-            attr = (tc.get("status") or tc.get("result") or "").strip().lower()
+            bad = set()
             if tc.find("error") is not None:
-                status = "errored"
-            elif tc.find("failure") is not None:
-                status = "failed"
-            elif tc.find("skipped") is not None or attr in NOT_RUN:
-                status = "skipped"
+                bad.add("errored")
+            if tc.find("failure") is not None:
+                bad.add("failed")
+            if tc.find("skipped") is not None:
+                bad.add("skipped")
+            for name in ("status", "result"):
+                val = (tc.get(name) or "").strip()
+                low = val.lower()
+                if not low or low in PASS_ATTR:
+                    continue
+                if low in NOT_RUN:
+                    bad.add("skipped")
+                elif low in FAIL_ATTR:
+                    bad.add("failed")
+                elif low in ERROR_ATTR:
+                    bad.add("errored")
+                else:
+                    bad.add(f"not passing ({name}={val})")
+            status = sorted(bad) if bad else ["pass"]
             for m in TOKEN_RE.finditer(tc.get("name", "")):
-                results.setdefault(f"{m.group(1)}#{m.group(2)}", []).append(status)
+                results.setdefault(f"{m.group(1)}#{m.group(2)}", []).extend(status)
     # Report-only tokens are validated too, but never credit a scenario.
     for tok in sorted(results):
         if tok in src_count:
@@ -466,10 +568,12 @@ def main(argv=None):
     p.add_argument("--config")
     p.add_argument("--sources", nargs="+")
     p.add_argument("--reports", nargs="+")
-    p.add_argument("--pending", nargs="+")
     p.add_argument("--not-before", type=float, dest="not_before")
+    p = sub.add_parser("clean")
+    p.add_argument("--config")
+    p.add_argument("--reports", nargs="+")
     args = ap.parse_args(argv)
-    return {"effective": cmd_effective, "merge": cmd_merge, "check": cmd_check}[args.cmd](args)
+    return {"effective": cmd_effective, "merge": cmd_merge, "check": cmd_check, "clean": cmd_clean}[args.cmd](args)
 
 
 if __name__ == "__main__":
