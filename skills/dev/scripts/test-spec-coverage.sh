@@ -1669,6 +1669,125 @@ printf 'reports = ["reports/j.xml"]\nsources = ["tests/**/*.txt"]\n' > "$root/co
 run check --config coverage.toml --spec spec --not-before "$nb"
 check "M3: a symlinked directory reached by a config sources glob is refused too" 'rc_eq 2 && has tests/external && lacks_tok onboarding/ghost#leak'
 
+# ---- fix pass 8 (P1): the config path is contained ----
+# Contract: a relative --config (or one inside the working directory) passes the no-symlink rule before it is
+# opened: a symlinked config file or a symlinked ancestor makes `clean` and `check` exit 2 naming it, without
+# reading the target. The target's `reports` names a sibling file that must survive `clean`.
+p_outside() { po="$work/outside-p-$n"; rm -rf "$po"; mkdir -p "$po"; }
+p1_fixture() { # symlink openspec/coverage.toml to a target config naming reports/victim.xml
+  clean_fixture; p_outside; valid_xml "$root/reports/victim.xml"
+  printf 'reports = ["reports/victim.xml"]\nsources = ["tests/*.txt"]\n' > "$po/coverage.toml"
+  ln -s "$po/coverage.toml" "$root/openspec/coverage.toml"
+}
+p1_fixture
+run clean --config openspec/coverage.toml
+check "P1: clean with a symlinked config file exits 2 naming it" 'rc_eq 2 && has openspec/coverage.toml'
+check "P1: clean never read the symlinked config (its report survives)" '[ -e "$root/reports/victim.xml" ] && [ -e "$root/reports/a.xml" ]'
+base; p_outside; printf 'reports = ["reports/j.xml"]\nsources = ["tests/*.txt"]\n' > "$po/coverage.toml"; ln -s "$po/coverage.toml" "$root/openspec/coverage.toml"
+run check --config openspec/coverage.toml --spec spec --not-before "$nb"
+check "P1: check with a symlinked config file exits 2 naming it" 'rc_eq 2 && has openspec/coverage.toml && lacks "ok:"'
+clean_fixture; p_outside; valid_xml "$root/reports/victim.xml"; rm -rf "$root/openspec"
+mkdir -p "$po/openspec"; printf 'reports = ["reports/victim.xml"]\n' > "$po/openspec/coverage.toml"; ln -s "$po/openspec" "$root/openspec"
+run clean --config openspec/coverage.toml
+check "P1: clean with a symlinked openspec ancestor exits 2 naming it" 'rc_eq 2 && has openspec && [ -e "$root/reports/victim.xml" ]'
+base; p_outside; rm -rf "$root/openspec"; mkdir -p "$po/openspec"; printf 'reports = ["reports/j.xml"]\nsources = ["tests/*.txt"]\n' > "$po/openspec/coverage.toml"; ln -s "$po/openspec" "$root/openspec"
+run check --config openspec/coverage.toml --spec spec --not-before "$nb"
+check "P1: check with a symlinked openspec ancestor exits 2 naming it" 'rc_eq 2 && has openspec && lacks "ok:"'
+base; mkdir -p "$root/cfg"; printf 'reports = ["reports/j.xml"]\nsources = ["tests/*.txt"]\n' > "$root/cfg/real.toml"; ln -s real.toml "$root/cfg/link.toml"
+run check --config cfg/link.toml --spec spec --not-before "$nb"
+check "P1: a config symlinked to a file inside the checkout is refused too" 'rc_eq 2 && has cfg/link.toml && lacks "ok:"'
+
+# ---- fix pass 8 (P2): pending metadata is contained ----
+# Contract: the pending lookup's tasks.md and sprint-contract.md pass the no-symlink rule before being read; a
+# symlinked one makes `check` exit 1 naming it. It never authorizes the exemption and is never read.
+notrim_fixture; p_outside; two_layer_tasks p2-src; cp "$root/p2-src/tasks.md" "$po/tasks.md"
+mkdir -p "$root/openspec/changes/feat-x"; ln -s "$po/tasks.md" "$root/openspec/changes/feat-x/tasks.md"; pcfg 'feat-x = ["onboarding/trim"]'; ckc
+check "P2: a symlinked tasks.md exits 1 naming it and authorizes nothing" 'rc_eq 1 && has feat-x/tasks.md && lacks "ok:" && lacks "(1 pending)"'
+pend_fixture openspec/changes/feat-x; p_outside
+printf '# Sprint contract\n\n## :backend\nEvaluated at: abc1234\n\n## :frontend\nEvaluated at: def5678\n' > "$po/sprint-contract.md"
+ln -s "$po/sprint-contract.md" "$root/openspec/changes/feat-x/sprint-contract.md"; ckc
+check "P2: a symlinked sprint-contract.md exits 1 naming it, refused rather than read" 'rc_eq 1 && has feat-x/sprint-contract.md && lacks "already evaluated" && lacks "ok:"'
+pend_fixture openspec/changes/archive/feat-x; p_outside
+printf '# Sprint contract\n\n## :backend\nEvaluated at: abc1234\n' > "$po/sprint-contract.md"
+ln -s "$po/sprint-contract.md" "$root/openspec/changes/archive/feat-x/sprint-contract.md"; ckc
+check "P2: a symlinked sprint-contract.md in an archived change is refused naming it" 'rc_eq 1 && has archive/feat-x/sprint-contract.md && lacks "ok:"'
+pend_fixture openspec/changes/archive/feat-x; mv "$root/openspec/changes/archive/feat-x/tasks.md" "$root/openspec/changes/archive/feat-x/real-tasks.md"
+ln -s real-tasks.md "$root/openspec/changes/archive/feat-x/tasks.md"; ckc
+check "P2: a tasks.md symlinked to a file in the same change is refused too" 'rc_eq 1 && has archive/feat-x/tasks.md && lacks "ok:"'
+
+# ---- fix pass 8 (P3): source expansion never traverses symlinks ----
+# Contract: each pattern's literal prefix (up to the first component with a glob character) passes the
+# no-symlink rule first; during expansion any symlink encountered (file or directory, any depth) is refused
+# with exit 2 naming it, before any source file is read. Real files keep their glob semantics.
+p3_base() { base; src "$root/tests/a.txt" "${base_tokens[@]}"; p_outside; src "$po/secret-leak.txt" onboarding/ghost#leak; }
+p3_clean_output() { lacks_tok onboarding/ghost#leak && lacks secret-leak && lacks "unknown scenario" && lacks "ok:"; }
+p3_base; ln -s "$po" "$root/tests/external"
+run check --spec spec --sources 'tests/**/*.txt' --reports reports/j.xml --not-before "$nb"
+check "P3: a symlinked directory reached by ** is refused; the outside file is never named" 'rc_eq 2 && has tests/external && p3_clean_output'
+p3_base; ln -s "$po" "$root/tests/external"
+run check --spec spec --sources 'tests/*/*.txt' --reports reports/j.xml --not-before "$nb"
+check "P3: a symlinked directory reached by a single * component is refused; the outside file is never named" 'rc_eq 2 && has tests/external && p3_clean_output'
+p3_base; ln -s "$po" "$root/linked"
+run check --spec spec --sources 'linked/*.txt' --reports reports/j.xml --not-before "$nb"
+check "P3: a symlinked literal prefix (linked/*.txt) is refused naming it" 'rc_eq 2 && has linked && p3_clean_output'
+p3_base; ln -s "$po" "$root/linked"
+run check --spec spec --sources 'tests/*.txt' 'linked/*.txt' --reports reports/j.xml --not-before "$nb"
+check "P3: a symlinked literal prefix in a second pattern is refused though the first is fine" 'rc_eq 2 && has linked && p3_clean_output'
+p3_base; mkdir -p "$root/tests/deep"; ln -s "$po" "$root/tests/deep/hop"
+run check --spec spec --sources 'tests/deep/hop/*.txt' --reports reports/j.xml --not-before "$nb"
+check "P3: a symlinked directory in a deeper literal prefix is refused naming it" 'rc_eq 2 && has tests/deep/hop && p3_clean_output'
+p3_base; ln -s "$po" "$root/linked"
+run check --spec spec --sources 'linked/secret-leak.txt' --reports reports/j.xml --not-before "$nb"
+check "P3: a glob-free pattern through a symlinked directory is refused naming it" 'rc_eq 2 && has linked && p3_clean_output'
+p3_base; ln -s "$po/secret-leak.txt" "$root/tests/leak.txt"
+run check --spec spec --sources 'tests/leak.txt' --reports reports/j.xml --not-before "$nb"
+check "P3: a glob-free pattern naming a symlinked file is refused naming it" 'rc_eq 2 && has tests/leak.txt && p3_clean_output'
+base; ln -s "$work/nowhere-$n" "$root/tests/dangling.txt"
+ck
+check "P3: a dangling symlink matched by a glob is refused naming it" 'rc_eq 2 && has tests/dangling.txt && lacks "ok:"'
+p3_base; ln -s "$po" "$root/tests/external"
+printf 'reports = ["reports/j.xml"]\nsources = ["tests/*/*.txt"]\n' > "$root/coverage.toml"
+run check --config coverage.toml --spec spec --not-before "$nb"
+check "P3: the same refusal applies to a config sources glob" 'rc_eq 2 && has tests/external && p3_clean_output'
+p3_base; mkdir -p "$root/tests/one/two"; src "$root/tests/one/two/c.txt" onboarding/ghost#fine
+ln -s "$po" "$root/tests/one/two/hop"
+run check --spec spec --sources 'tests/**/*.txt' --reports reports/j.xml --not-before "$nb"
+check "P3: a symlink three levels down a real tree is refused naming it" 'rc_eq 2 && has tests/one/two/hop && p3_clean_output'
+# glob semantics stay for real files
+base; mkdir -p "$root/tests/one/two"; src "$root/tests/one/two/c.txt" onboarding/trim#strips; src "$root/tests/a.txt" onboarding/empty-name#rejects-blank onboarding/long-name#limit
+run check --spec spec --sources 'tests/**/*.txt' --reports reports/j.xml --not-before "$nb"
+check "P3: ** across nested real directories still works" 'rc_eq 0'
+base; run check --spec spec --sources 'tests/a.tx?' --reports reports/j.xml --not-before "$nb"
+check "P3: ? still matches a real file" 'rc_eq 0'
+base; run check --spec spec --sources 'tests/[a].txt' --reports reports/j.xml --not-before "$nb"
+check "P3: [..] still matches a real file" 'rc_eq 0'
+base; run check --spec spec --sources 'tests/a.txt' --reports reports/j.xml --not-before "$nb"
+check "P3: a pattern with no glob characters naming a real file still works" 'rc_eq 0'
+
+# ---- fix pass 8 (P4): sources and reports do not overlap ----
+# Contract: when an expanded source file is the same file as a declared report (resolved real paths, so a ./
+# alias still matches), `check` exits 2 naming it: "source also listed as a report".
+p4_fixture() { # the tokens live only in the report, which the sources glob also expands
+  base; rm -f "$root/tests/a.txt"
+  junit "$root/tests/results.xml" "${base_pass[@]}"
+}
+p4_fixture
+run check --spec spec --sources 'tests/**/*' --reports tests/results.xml --not-before "$nb"
+check "P4: a report that the sources glob also expands exits 2, not PASS" 'rc_eq 2 && has tests/results.xml && has "source also listed as a report" && lacks "ok:"'
+p4_fixture
+run check --spec spec --sources 'tests/*' --reports ./tests/results.xml --not-before "$nb"
+check "P4: a ./ spelling of the report still matches the source" 'rc_eq 2 && has "source also listed as a report" && lacks "ok:"'
+p4_fixture
+run check --spec spec --sources './tests/*' --reports tests/results.xml --not-before "$nb"
+check "P4: a ./ spelling of the source pattern still matches the report" 'rc_eq 2 && has "source also listed as a report" && lacks "ok:"'
+p4_fixture
+printf 'reports = ["tests/results.xml"]\nsources = ["tests/**/*"]\n' > "$root/coverage.toml"
+run check --config coverage.toml --spec spec --not-before "$nb"
+check "P4: the overlap is refused when both come from the config" 'rc_eq 2 && has tests/results.xml && has "source also listed as a report" && lacks "ok:"'
+p4_fixture; junit "$root/reports/j.xml" "${base_pass[@]}"
+run check --spec spec --sources 'tests/**/*' --reports reports/j.xml tests/results.xml --not-before "$nb"
+check "P4: one overlapping report among several is enough to refuse" 'rc_eq 2 && has tests/results.xml && has "source also listed as a report"'
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
