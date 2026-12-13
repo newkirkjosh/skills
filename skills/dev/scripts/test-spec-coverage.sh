@@ -836,31 +836,94 @@ mkdir -p "$root/change2/specs/onboarding"; cp "$root/change/specs/onboarding/spe
 run merge --living living --change change change2
 check "merge: two --change folders are still refused" 'rc_eq 2 && [ "$(tree_hash "$root/living")" = "$before" ]'
 
-# ---- fix pass 2 (C6): pending scenarios ----
-pcfg() { printf 'pending = [%s]\n' "$1" > "$root/coverage.toml"; }
+# ---- fix pass 3 (D4): pending is keyed by change and justified by that change's tasks.md ----
+# Contract: coverage.toml `[pending]` table, `<change> = ["cap/slug", ...]`. For each key the change's
+# tasks.md is `openspec/changes/<key>/tasks.md` or else `openspec/changes/archive/<key>/tasks.md`; every
+# pending ID must be a scenario in --spec and sit on the `Scenarios:` line of a layer section
+# (`## :<layer>`) that is not the first one. The flat `pending` array and the `--pending` flag are gone.
+pcfg() { printf '[pending]\n%s\n' "$1" > "$root/coverage.toml"; }
 ckc() { run check --config coverage.toml --spec spec --sources 'tests/*.txt' --reports reports/j.xml --not-before "$nb" "$@"; }
 notrim_fixture() { base; src "$root/tests/a.txt" onboarding/empty-name#rejects-blank onboarding/long-name#limit; junit "$root/reports/j.xml" "${base_pass[0]}" "${base_pass[1]}"; }
+# two_layer_tasks CHANGE-DIR-RELATIVE-TO-ROOT : backend (first) then frontend (later) layer
+two_layer_tasks() {
+  mkdir -p "$root/$1"
+  cat > "$root/$1/tasks.md" <<'TASKS'
+# Tasks
+
+## :backend
+Scenarios: onboarding/empty-name, onboarding/long-name
+- [ ] 1.1 validate names
+
+## :frontend
+Scenarios: `onboarding/trim`
+- [ ] 2.1 trim in the form
+TASKS
+}
 notrim_fixture; : > "$root/coverage.toml"; ckc
 check "pending: with no pending config a scenario without a token still fails" 'rc_eq 1 && has_tok onboarding/trim'
-notrim_fixture; pcfg '"onboarding/trim"'; ckc
-check "pending: a config-pending scenario with no source token is not a failure" 'rc_eq 0'
+notrim_fixture; two_layer_tasks openspec/changes/feat-x; pcfg 'feat-x = ["onboarding/trim"]'; ckc
+check "pending: a scenario in a later layer of its change is exempt without a source token" 'rc_eq 0'
 check "pending: the pass line counts pending scenarios separately" 'rc_eq 0 && has "ok: 3 scenarios (1 pending)"'
-notrim_fixture; run check --spec spec --sources 'tests/*.txt' --reports reports/j.xml --not-before "$nb" --pending onboarding/trim
-check "pending: --pending on the command line marks a scenario pending" 'rc_eq 0 && has "(1 pending)"'
-notrim_fixture; pcfg '"onboarding/ghost"'; ckc
+notrim_fixture; mkdir -p "$root/openspec/changes/feat-x"
+printf '# Tasks\n\n## :backend\nScenarios: onboarding/empty-name\n\n## :ui\nScenarios: `onboarding/long-name` `onboarding/trim`\n' > "$root/openspec/changes/feat-x/tasks.md"
+pcfg 'feat-x = ["onboarding/long-name", "onboarding/trim"]'; ckc
+check "pending: space-separated backticked Scenarios IDs in a later layer are accepted" 'rc_eq 0 && has "(2 pending)"'
+notrim_fixture; mkdir -p "$root/openspec/changes/feat-x"
+printf '# Tasks\n\n## :backend\nScenarios: onboarding/empty-name\n\n## :ui\nScenarios: onboarding/long-name\n\n## :docs\nScenarios: onboarding/trim\n' > "$root/openspec/changes/feat-x/tasks.md"
+pcfg 'feat-x = ["onboarding/trim"]'; ckc
+check "pending: an ID in the third layer counts as a later layer" 'rc_eq 0 && has "(1 pending)"'
+notrim_fixture; two_layer_tasks openspec/changes/feat-x; pcfg 'feat-x = ["onboarding/long-name"]'; ckc
+check "pending: an ID listed only in the first layer is refused" 'rc_eq 1 && has onboarding/long-name && has "pending scenario not assigned to a later layer of feat-x"'
+notrim_fixture; two_layer_tasks openspec/changes/feat-x; pcfg 'feat-x = ["onboarding/empty-name"]'; ckc
+check "pending: a first-layer ID that also has a token is still refused" 'rc_eq 1 && has "not assigned to a later layer of feat-x"'
+notrim_fixture; mkdir -p "$root/openspec/changes/feat-x"; printf '# Tasks\n\n## :backend\n- [ ] 1.1 everything\n' > "$root/openspec/changes/feat-x/tasks.md"
+pcfg 'feat-x = ["onboarding/trim"]'; ckc
+check "pending: a single-layer tasks.md without Scenarios: lines refuses the exemption" 'rc_eq 1 && has onboarding/trim && has "not assigned to a later layer of feat-x"'
+notrim_fixture; mkdir -p "$root/openspec/changes/feat-x"; printf '# Tasks\n\n## :backend\nScenarios: onboarding/empty-name, onboarding/trim\n' > "$root/openspec/changes/feat-x/tasks.md"
+pcfg 'feat-x = ["onboarding/trim"]'; ckc
+check "pending: an ID on the only layer's Scenarios: line is refused" 'rc_eq 1 && has "not assigned to a later layer of feat-x"'
+notrim_fixture; two_layer_tasks openspec/changes/feat-x; pcfg 'feat-x = ["onboarding/ghost"]'; ckc
 check "pending: a pending ID that is not in the spec exits 1" 'rc_eq 1 && has onboarding/ghost && has "pending scenario not in spec"'
-notrim_fixture; run check --spec spec --sources 'tests/*.txt' --reports reports/j.xml --not-before "$nb" --pending onboarding/trim onboarding/ghost
-check "pending: a --pending ID that is not in the spec exits 1" 'rc_eq 1 && has onboarding/ghost && has "pending scenario not in spec"'
-notrim_fixture; pcfg '"onboarding/ghost"'; ckc --pending onboarding/trim
-check "pending: --pending overrides the config list" 'rc_eq 0 && lacks onboarding/ghost && has "(1 pending)"'
-notrim_fixture; pcfg '"onboarding/trim"'; ckc --pending onboarding/long-name
-check "pending: --pending replaces the config list, so the config's scenario is required again" 'rc_eq 1 && has_tok onboarding/trim'
-base; pcfg '"onboarding/trim"'; junit "$root/reports/j.xml" "${base_pass[0]}" "${base_pass[1]}" "onboarding/trim#strips trims|fail"; ckc
+notrim_fixture; pcfg 'feat-x = ["onboarding/trim"]'; ckc
+check "pending: a key with no change folder exits 1 naming it" 'rc_eq 1 && has "pending change not found: feat-x"'
+notrim_fixture; two_layer_tasks openspec/changes/archive/feat-x; pcfg 'feat-x = ["onboarding/trim"]'; ckc
+check "pending: tasks.md is found under openspec/changes/archive/<key>" 'rc_eq 0 && has "(1 pending)"'
+notrim_fixture; two_layer_tasks openspec/changes/feat-x; mkdir -p "$root/openspec/changes/archive/feat-x"
+printf '# Tasks\n\n## :backend\nScenarios: onboarding/trim\n' > "$root/openspec/changes/archive/feat-x/tasks.md"
+pcfg 'feat-x = ["onboarding/trim"]'; ckc
+check "pending: the active change folder wins over an archived one of the same name" 'rc_eq 0'
+notrim_fixture; two_layer_tasks openspec/changes/feat-x; mkdir -p "$root/other/openspec/changes/feat-x"; pcfg 'feat-y = ["onboarding/trim"]'; ckc
+check "pending: a key does not borrow another change's tasks.md" 'rc_eq 1 && has "pending change not found: feat-y"'
+# two keys, two changes, each validated against its own tasks.md
+two_keys_fixture() {
+  base; src "$root/tests/a.txt" onboarding/empty-name#rejects-blank; junit "$root/reports/j.xml" "${base_pass[0]}"
+  mkdir -p "$root/openspec/changes/feat-x" "$root/openspec/changes/feat-y"
+  printf '# Tasks\n\n## :backend\nScenarios: onboarding/empty-name\n\n## :ui\nScenarios: onboarding/trim\n' > "$root/openspec/changes/feat-x/tasks.md"
+  printf '# Tasks\n\n## :backend\nScenarios: onboarding/empty-name\n\n## :ui\nScenarios: onboarding/long-name\n' > "$root/openspec/changes/feat-y/tasks.md"
+}
+two_keys_fixture; pcfg 'feat-x = ["onboarding/trim"]
+feat-y = ["onboarding/long-name"]'; ckc
+check "pending: two keys for two changes both validated and counted" 'rc_eq 0 && has "ok: 3 scenarios (2 pending)"'
+two_keys_fixture; pcfg 'feat-x = ["onboarding/trim"]
+feat-y = ["onboarding/trim"]'; ckc
+check "pending: an ID valid for one change is refused under the other key" 'rc_eq 1 && has "not assigned to a later layer of feat-y" && lacks "of feat-x"'
+two_keys_fixture; pcfg 'feat-x = ["onboarding/trim"]
+feat-y = ["onboarding/long-name"]
+feat-z = ["onboarding/long-name"]'; ckc
+check "pending: one missing change among several keys exits 1 naming it" 'rc_eq 1 && has "pending change not found: feat-z"'
+notrim_fixture; printf 'pending = ["onboarding/trim"]\n' > "$root/coverage.toml"; ckc
+check "pending: a flat pending array is refused as malformed config" 'rc_eq 2 && has pending'
+notrim_fixture; two_layer_tasks openspec/changes/feat-x; pcfg 'feat-x = "onboarding/trim"'; ckc
+check "pending: a key whose value is not a list is refused as malformed config" 'rc_eq 2 && has feat-x'
+notrim_fixture; two_layer_tasks openspec/changes/feat-x; : > "$root/coverage.toml"
+run check --spec spec --sources 'tests/*.txt' --reports reports/j.xml --not-before "$nb" --pending onboarding/trim
+check "pending: the --pending flag is removed (exit 2, nothing exempted)" 'rc_eq 2 && lacks "ok:"'
+base; two_layer_tasks openspec/changes/feat-x; pcfg 'feat-x = ["onboarding/trim"]'; junit "$root/reports/j.xml" "${base_pass[0]}" "${base_pass[1]}" "onboarding/trim#strips trims|fail"; ckc
 check "pending: a pending scenario that has a source token is checked (failing test exits 1)" 'rc_eq 1 && has_tok onboarding/trim#strips'
-base; pcfg '"onboarding/trim"'; junit "$root/reports/j.xml" "${base_pass[0]}" "${base_pass[1]}"; ckc
+base; two_layer_tasks openspec/changes/feat-x; pcfg 'feat-x = ["onboarding/trim"]'; junit "$root/reports/j.xml" "${base_pass[0]}" "${base_pass[1]}"; ckc
 check "pending: a pending scenario whose source token has no testcase exits 1" 'rc_eq 1 && has_tok onboarding/trim#strips'
-base; pcfg '"onboarding/trim"'; ckc
-check "pending: a pending scenario that has a passing token still passes" 'rc_eq 0'
+base; two_layer_tasks openspec/changes/feat-x; pcfg 'feat-x = ["onboarding/trim"]'; ckc
+check "pending: a pending scenario that has a passing token still passes" 'rc_eq 0 && has "(1 pending)"'
 
 # ---- fix pass 2 (C7): reports and sources must be relative and stay inside the working directory ----
 base; ck
@@ -885,6 +948,154 @@ check "path safety: a report symlinked outside the working directory exits 2 nam
 base; ln -s j.xml "$root/reports/inside.xml"
 run check --spec spec --sources 'tests/*.txt' --reports reports/inside.xml --not-before "$nb"
 check "path safety: a report symlinked within the working directory is accepted" 'rc_eq 0'
+
+# ---- fix pass 3 (D1): status and result attributes are checked independently ----
+# Contract: a present attribute passes only when its value (any case) is one of run ran executed pass
+# passed success succeeded ok completed. Not-run values report "matching testcase skipped"; fail, failed,
+# failure "matching testcase failed"; error, errored, broken "matching testcase errored"; anything else
+# "matching testcase not passing (<attr>=<value>)". All exit 1, report-only tokens included.
+attrcase() { # "attrs": a testcase for onboarding/trim#strips carrying those attributes, beside two passing ones
+  base; junit "$root/reports/j.xml" "${base_pass[0]}" "${base_pass[1]}"
+  sed -i "s|</testsuite>|<testcase classname=\"c\" name=\"onboarding/trim#strips trims\" $1 time=\"0.1\"/></testsuite>|" "$root/reports/j.xml"
+  ck
+}
+attrcase 'status="run" result="skipped"'
+check "attrs: status=run with result=skipped exits 1 as skipped" 'rc_eq 1 && has_tok onboarding/trim#strips && has "matching testcase skipped"'
+attrcase 'status="skipped" result="run"'
+check "attrs: status=skipped with result=run exits 1 as skipped (neither takes precedence)" 'rc_eq 1 && has "matching testcase skipped"'
+attrcase 'result="failed"'
+check "attrs: result=failed alone exits 1 as failed" 'rc_eq 1 && has_tok onboarding/trim#strips && has "matching testcase failed"'
+attrcase 'status="error"'
+check "attrs: status=error alone exits 1 as errored" 'rc_eq 1 && has_tok onboarding/trim#strips && has "matching testcase errored"'
+attrcase 'status="passed" result="passed"'
+check "attrs: status=passed with result=passed passes" 'rc_eq 0'
+attrcase 'status="passed" result="failure"'
+check "attrs: status=passed with result=failure exits 1 as failed" 'rc_eq 1 && has "matching testcase failed"'
+attrcase 'status="weird"'
+check "attrs: an unknown status value exits 1 as not passing" 'rc_eq 1 && has "matching testcase not passing (status=weird)"'
+attrcase 'result="weird"'
+check "attrs: an unknown result value exits 1 as not passing" 'rc_eq 1 && has "matching testcase not passing (result=weird)"'
+attrcase 'status="run" result="weird"'
+check "attrs: status=run does not excuse an unknown result" 'rc_eq 1 && has "not passing (result=weird)"'
+for attr in status result; do
+  for val in run ran executed pass passed success succeeded ok completed PASSED Ok; do
+    attrcase "$attr=\"$val\""
+    check "attrs: $attr=\"$val\" passes" 'rc_eq 0'
+  done
+  for val in fail failed failure FAILED; do
+    attrcase "$attr=\"$val\""
+    check "attrs: $attr=\"$val\" exits 1 as failed" 'rc_eq 1 && has "matching testcase failed"'
+  done
+  for val in error errored broken ERROR; do
+    attrcase "$attr=\"$val\""
+    check "attrs: $attr=\"$val\" exits 1 as errored" 'rc_eq 1 && has "matching testcase errored"'
+  done
+  for val in notrun pending SKIPPED; do
+    attrcase "$attr=\"$val\""
+    check "attrs: $attr=\"$val\" exits 1 as skipped" 'rc_eq 1 && has "matching testcase skipped"'
+  done
+done
+base; junit "$root/reports/j.xml" "${base_pass[@]}"
+sed -i "s|</testsuite>|<testcase classname=\"c\" name=\"onboarding/trim#extra e\" status=\"failed\" time=\"0.1\"/></testsuite>|" "$root/reports/j.xml"; ck
+check "attrs: a report-only token with status=failed exits 1" 'rc_eq 1 && has_tok onboarding/trim#extra'
+base; junit "$root/reports/j.xml" "${base_pass[@]}"
+sed -i "s|</testsuite>|<testcase classname=\"c\" name=\"onboarding/trim#extra e\" result=\"weird\" time=\"0.1\"/></testsuite>|" "$root/reports/j.xml"; ck
+check "attrs: a report-only token with an unknown result exits 1" 'rc_eq 1 && has_tok onboarding/trim#extra && has "not passing (result=weird)"'
+
+# ---- fix pass 3 (D2): a RENAMED section holds only FROM and TO entries ----
+living_fixture
+delta <<'EOF2'
+## RENAMED Requirements
+- FROM: Name validation
+- TO: `### Requirement: Name checks`
+EOF2
+refused "renamed: a FROM without the ### Requirement: part is refused" "FROM: Name validation"
+living_fixture
+delta <<'EOF2'
+## RENAMED Requirements
+- FROM: `### Requirement: Name validation`
+- TO: Name checks
+EOF2
+refused "renamed: a TO without the ### Requirement: part is refused" "TO: Name checks"
+living_fixture
+delta <<'EOF2'
+## RENAMED Requirements
+These requirements were renamed for clarity.
+- FROM: `### Requirement: Name validation`
+- TO: `### Requirement: Name checks`
+EOF2
+refused "renamed: stray prose before a valid pair is refused" "These requirements were renamed for clarity."
+living_fixture
+delta <<'EOF2'
+## RENAMED Requirements
+- FROM: `### Requirement: Name validation`
+- TO: `### Requirement: Name checks`
+
+Renamed because the old name was vague.
+EOF2
+refused "renamed: stray prose after a valid pair is refused" "Renamed because the old name was vague."
+living_fixture
+delta <<'EOF2'
+## RENAMED Requirements
+- FROM: `### Requirement: Name validation`
+- NOTE: also touched the wording
+- TO: `### Requirement: Name checks`
+EOF2
+refused "renamed: an unrecognised bullet between FROM and TO is refused" "NOTE: also touched the wording"
+
+# ---- fix pass 3 (D3): effective --out always creates the directory ----
+new_root; rm -rf "$root/eff-d3"
+run effective --living no-such-living --out eff-d3
+check "effective: --out is created (empty) when the living dir is missing and there are no changes" 'rc_eq 0 && [ -d "$root/eff-d3" ] && [ -z "$(ls -A "$root/eff-d3")" ]'
+: > "$root/tests/a.txt"; junit "$root/reports/j.xml" "unrelated test|pass"
+run check --spec eff-d3 --sources 'tests/*.txt' --reports reports/j.xml --not-before "$nb"
+check "check: --spec on that empty effective directory exits 0 as 0 scenarios" 'rc_eq 0 && has "0 scenarios"'
+new_root; mkdir -p "$root/living-empty"; rm -rf "$root/eff-d3b"
+run effective --living living-empty --out eff-d3b
+check "effective: --out is created (empty) when the living dir exists with no specs" 'rc_eq 0 && [ -d "$root/eff-d3b" ] && [ -z "$(ls -A "$root/eff-d3b")" ]'
+: > "$root/tests/a.txt"; junit "$root/reports/j.xml" "unrelated test|pass"
+run check --spec eff-d3b --sources 'tests/*.txt' --reports reports/j.xml --not-before "$nb"
+check "check: --spec on the effective directory of an empty living dir exits 0 as 0 scenarios" 'rc_eq 0 && has "0 scenarios"'
+new_root; mkdir -p "$root/change-empty/specs"; rm -rf "$root/eff-d3c"
+run effective --living no-such-living --change change-empty --out eff-d3c
+check "effective: --out is created when a change folder holds no capability deltas" 'rc_eq 0 && [ -d "$root/eff-d3c" ]'
+
+# ---- fix pass 3 (D5): clean deletes the declared reports before a test run ----
+# Contract: `clean --config FILE` or `clean --reports PATH...`. Paths are validated as check validates them
+# (relative, no .., inside the working directory after symlinks) and a directory is refused too; any refusal
+# exits 2, names the path and deletes nothing. Missing files are fine. Exit 0 prints the removed paths.
+clean_fixture() { new_root; : > "$root/reports/a.xml"; : > "$root/reports/b.xml"; : > "$root/reports/keep.xml"; }
+clean_refused() { # description, offender : exit 2, offender named, no report deleted, no usage error
+  local desc="$1" off="$2" ok=1 f
+  rc_eq 2 || ok=0; has "$off" || ok=0; lacks "invalid choice" || ok=0
+  for f in a b keep; do [ -e "$root/reports/$f.xml" ] || ok=0; done
+  if [ "$ok" = 1 ]; then pass=$((pass + 1)); echo "ok   $desc"; else fail=$((fail + 1)); echo "FAIL $desc (rc=$rc)"; fi
+}
+clean_fixture; run clean --reports reports/a.xml reports/b.xml
+check "clean: --reports removes the listed files and exits 0" 'rc_eq 0 && [ ! -e "$root/reports/a.xml" ] && [ ! -e "$root/reports/b.xml" ]'
+check "clean: an unlisted sibling report survives" '[ -e "$root/reports/keep.xml" ]'
+check "clean: the output names the removed paths" 'has reports/a.xml && has reports/b.xml && lacks reports/keep.xml'
+clean_fixture; printf 'reports = ["reports/a.xml", "reports/b.xml"]\nsources = ["tests/*.txt"]\n' > "$root/coverage.toml"; run clean --config coverage.toml
+check "clean: --config removes the config's reports and exits 0" 'rc_eq 0 && [ ! -e "$root/reports/a.xml" ] && [ ! -e "$root/reports/b.xml" ] && [ -e "$root/reports/keep.xml" ]'
+clean_fixture; run clean --reports reports/a.xml reports/never-ran.xml
+check "clean: a missing file is not an error and the present one is removed" 'rc_eq 0 && [ ! -e "$root/reports/a.xml" ]'
+clean_fixture; run clean --reports reports/never-ran.xml reports/also-missing.xml
+check "clean: only missing files exits 0" 'rc_eq 0 && [ -e "$root/reports/keep.xml" ]'
+clean_fixture; run clean --reports reports/a.xml "$root/reports/b.xml"
+clean_refused "clean: an absolute path is refused, naming it, deleting nothing (even the valid one)" "$root/reports/b.xml"
+clean_fixture; run clean --reports reports/a.xml reports/../reports/b.xml
+clean_refused "clean: a path with a .. component is refused, naming it, deleting nothing" "reports/../reports/b.xml"
+clean_fixture; : > "$work/outside-clean-$n.xml"; ln -s "$work/outside-clean-$n.xml" "$root/reports/link.xml"; run clean --reports reports/a.xml reports/link.xml
+clean_refused "clean: a symlink escaping the working directory is refused, naming it, deleting nothing" "reports/link.xml"
+check "clean: the escaped target and the link both survive" '[ -e "$work/outside-clean-$n.xml" ] && [ -L "$root/reports/link.xml" ]'
+clean_fixture; mkdir -p "$root/reports/sub"; : > "$root/reports/sub/inner.xml"; run clean --reports reports/a.xml reports/sub
+clean_refused "clean: an existing directory is refused, naming it, deleting nothing" "reports/sub"
+check "clean: a refused directory keeps its contents" '[ -e "$root/reports/sub/inner.xml" ]'
+clean_fixture; printf 'reports = ["reports/a.xml", "/etc/hostname-x.xml"]\n' > "$root/coverage.toml"; run clean --config coverage.toml
+clean_refused "clean: an absolute path in the config is refused, naming it, deleting nothing" "/etc/hostname-x.xml"
+clean_fixture; printf 'reports = ["reports/a.xml", "../b.xml"]\n' > "$root/coverage.toml"; run clean --config coverage.toml
+clean_refused "clean: a .. path in the config is refused, naming it, deleting nothing" "../b.xml"
+
 
 echo
 echo "$pass passed, $fail failed"
