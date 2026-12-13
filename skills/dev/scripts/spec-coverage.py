@@ -403,6 +403,24 @@ def as_list(v):
     return [v] if isinstance(v, str) else v
 
 
+def report_path_problem(r):
+    """Message when a report path could not be a JUnit report file, else None: it must end in
+    `.xml`, have no hidden component and not lie under `openspec/`."""
+    parts = [c for c in re.split(r"[\\/]+", r) if c not in ("", ".")]
+    if not r.endswith(".xml"):
+        return f"report path must end in .xml: {r}"
+    if any(c.startswith(".") and c != ".." for c in parts):
+        return f"report path has a hidden component: {r}"
+    if parts and parts[0] == "openspec":
+        return f"report path lies under openspec/: {r}"
+    return None
+
+
+def local(tag):
+    """Element name without its XML namespace."""
+    return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
+
+
 def validate_paths(entries, reports, forbid_dir=False):
     """Error message for the first unsafe entry, or None.
 
@@ -414,6 +432,9 @@ def validate_paths(entries, reports, forbid_dir=False):
             return f"path must be relative and stay inside the working directory: {entry}"
     cwd = os.path.realpath(os.getcwd())
     for r in reports:
+        msg = report_path_problem(r)
+        if msg:
+            return msg
         if os.path.commonpath([cwd, os.path.realpath(r)]) != cwd:
             return f"report resolves outside the working directory: {r}"
         if forbid_dir and os.path.isdir(r):
@@ -439,6 +460,16 @@ def cmd_clean(args):
     if err:
         print(f"refused: nothing deleted: {err}")
         return 2
+    for r in reports:
+        if os.path.lexists(r):
+            try:
+                root_tag = local(ET.parse(r).getroot().tag)
+            except (ET.ParseError, OSError) as e:
+                print(f"refused: nothing deleted: {r}: not a readable XML report: {e}")
+                return 2
+            if root_tag not in ("testsuites", "testsuite"):
+                print(f"refused: nothing deleted: {r}: not a JUnit report (root element <{root_tag}>)")
+                return 2
     removed = []
     for r in reports:
         if os.path.lexists(r):
@@ -452,8 +483,8 @@ def cmd_clean(args):
 
 
 def read_layers(tasks_path):
-    """[(layer, set of scenario IDs)] in order, from a change's tasks.md."""
-    layers = []
+    """([(layer, set of scenario IDs)] in order, malformed entries) from a change's tasks.md."""
+    layers, malformed = [], []
     for line in read(tasks_path).splitlines():
         lm = LAYER_RE.match(line)
         if lm:
@@ -461,8 +492,15 @@ def read_layers(tasks_path):
             continue
         sm = SCEN_LINE_RE.match(line)
         if sm and layers:
-            layers[-1][1].update(re.findall(r"[a-z0-9-]+/[a-z0-9-]+", sm.group(1)))
-    return layers
+            for entry in re.split(r"[,\s]+", sm.group(1)):
+                entry = entry.strip("`")
+                if not entry:
+                    continue
+                if ID_RE.match(entry):
+                    layers[-1][1].add(entry)
+                else:
+                    malformed.append(entry)
+    return layers, malformed
 
 
 def evaluated_layers(contract_path):
@@ -590,7 +628,12 @@ def cmd_check(args):
         if tasks is None:
             problems.append(f"{key}: pending change not found: {key}")
             continue
-        later_layers = read_layers(tasks)[1:]
+        layers, malformed = read_layers(tasks)
+        if malformed:
+            for entry in malformed:
+                problems.append(f"{key}: malformed Scenarios entry {entry} in change {key}")
+            continue
+        later_layers = layers[1:]
         later = set().union(*(ids for _, ids in later_layers))
         evaluated = evaluated_layers(os.path.join(os.path.dirname(tasks), "sprint-contract.md"))
         for sid in sorted(set(pending_cfg[key])):
@@ -616,13 +659,16 @@ def cmd_check(args):
         except (ET.ParseError, OSError) as e:
             problems.append(f"{r}: report unreadable: {e}")
             continue
-        for tc in root.iter("testcase"):
+        for tc in root.iter():
+            if local(tc.tag) != "testcase":
+                continue
             bad = set()
-            if tc.find("error") is not None:
+            kids = {local(k.tag) for k in tc}
+            if "error" in kids:
                 bad.add("errored")
-            if tc.find("failure") is not None:
+            if "failure" in kids:
                 bad.add("failed")
-            if tc.find("skipped") is not None:
+            if "skipped" in kids:
                 bad.add("skipped")
             for name in ("status", "result"):
                 raw = tc.get(name)
