@@ -1846,6 +1846,51 @@ check "U3: a near-token on a failing report testcase exits 1 naming it" 'rc_eq 1
 src "$root/tests/a.txt" 'a/b#good'; junit "$root/reports/j.xml" "a/b#good t|pass" "a/b#kk-x t|fail"; ck
 check "U3: a hyphen inside a key is still an ordinary unknown token, not malformed" 'rc_eq 1 && lacks "malformed test token"'
 
+# ---- fix pass 10 (X1): an unreadable source directory fails closed ----
+# Contract: if expanding `sources` cannot list a directory it would descend into, check and clean exit 2 naming
+# that directory ("cannot scan source directory") before reading any source.
+x1_fixture() {
+  new_root; mkdir -p "$root/spec/a" "$root/tests/locked"
+  printf '# a Specification\n\n## Requirements\n\n### Requirement: Thing\nThe system SHALL do it.\n\n#### Scenario: [a/b] The thing\n- **WHEN** x\n- **THEN** y\n' > "$root/spec/a/spec.md"
+  src "$root/tests/a.txt" 'a/b#first'; src "$root/tests/locked/b.txt" 'a/b#second'
+  junit "$root/reports/j.xml" "a/b#first t|pass"
+}
+if [ "$(id -u)" -eq 0 ]; then
+  echo "note: running as root, permissions do not apply; skipping X1 cases"
+else
+  x1_fixture; chmod 000 "$root/tests/locked"
+  run check --spec spec --sources 'tests/**/*.txt' --reports reports/j.xml --not-before "$nb"
+  chmod 755 "$root/tests/locked"
+  check "X1: check with an unreadable source directory exits 2 naming it" 'rc_eq 2 && has "cannot scan source directory" && has tests/locked'
+  check "X1: the unreadable directory does not read as PASS" 'lacks "ok:"'
+  x1_fixture; chmod 000 "$root/tests/locked"
+  printf 'sources = ["tests/**/*.txt"]\nreports = ["reports/j.xml"]\n' > "$root/coverage.toml"
+  run clean --config coverage.toml
+  chmod 755 "$root/tests/locked"
+  check "X1: clean with an unreadable source directory exits 2 naming it" 'rc_eq 2 && has "cannot scan source directory" && has tests/locked'
+  check "X1: clean deletes nothing when a source directory is unreadable" '[ -e "$root/reports/j.xml" ]'
+fi
+
+# ---- fix pass 10 (X2): a Python without tomllib exits 2 with a message, not a traceback ----
+x2_fixture() { base; }
+x2_fixture
+x2_out=$(cd "$root" && python3 -I -c '
+import importlib.abc, runpy, sys
+class Block(importlib.abc.MetaPathFinder):
+    def find_spec(self, name, path=None, target=None):
+        if name == "tomllib" or name.startswith("tomllib."):
+            raise ModuleNotFoundError("No module named tomllib")
+        return None
+sys.meta_path.insert(0, Block())
+sys.modules.pop("tomllib", None)
+sys.argv = [sys.argv[1], "check", "--spec", "spec", "--sources", "tests/*.txt", "--reports", "reports/j.xml"]
+runpy.run_path(sys.argv[0], run_name="__main__")
+' "$script" 2>&1); x2_rc=$?
+out="$x2_out"; rc=$x2_rc
+check "X2: without tomllib the script exits 2" 'rc_eq 2'
+check "X2: without tomllib it says python 3.11 or newer is required" 'has "python 3.11 or newer required"'
+check "X2: without tomllib there is no traceback" 'lacks Traceback'
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
