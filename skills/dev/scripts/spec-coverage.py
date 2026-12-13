@@ -2,9 +2,10 @@
 """Merge OpenSpec deltas into a living spec and prove each scenario has passing tests.
 
 Subcommands (run as `python3 -I spec-coverage.py <subcommand>`):
-  effective --living DIR --change DIR [DIR ...] [--out DIR]
+  effective --living DIR [--change DIR ...] [--out DIR]
   merge     --living DIR --change DIR
-  check     --spec DIR [--config FILE] [--sources GLOB...] [--reports FILE...] [--not-before EPOCH]
+  check     --spec DIR [--config FILE] [--sources GLOB...] [--reports FILE...]
+            [--pending ID...] [--not-before EPOCH]
 
 Spec directories hold `<capability>/spec.md`; a change folder holds
 `specs/<capability>/spec.md` deltas. A change folder whose `specs/` holds only a
@@ -32,6 +33,7 @@ SECTION_RE = re.compile(r"^##\s+(ADDED|MODIFIED|REMOVED|RENAMED)\s+Requirements\
 SCEN_RE = re.compile(r"^####\s+Scenario:\s*(.*?)\s*$")
 FROM_RE = re.compile(r"^\s*-\s*FROM:\s*`?###\s*Requirement:\s*(.+?)\s*`?\s*$")
 TO_RE = re.compile(r"^\s*-\s*TO:\s*`?###\s*Requirement:\s*(.+?)\s*`?\s*$")
+NOT_RUN = {"notrun", "not_run", "not-run", "skipped", "suppressed", "disabled", "ignored", "pending"}
 ID_LINE_RE = re.compile(r"^\s*ID:\s*(\S+)\s*$")
 
 
@@ -92,16 +94,23 @@ def scenarios(block_lines):
 
 
 def parse_delta(text):
-    ops = {"ADDED": [], "MODIFIED": [], "REMOVED": [], "RENAMED": [], "PURPOSE": None}
+    ops = {"ADDED": [], "MODIFIED": [], "REMOVED": [], "RENAMED": [], "PURPOSE": None, "PROBLEMS": []}
     section, cur, pending_from = None, None, None
     purpose = None
+
+    def close_rename():
+        if pending_from is not None:
+            ops["PROBLEMS"].append(f"RENAMED FROM without a TO: {pending_from}")
+
     for line in text.splitlines():
         sm = SECTION_RE.match(line)
         if sm:
+            close_rename()
             section, cur, pending_from = sm.group(1), None, None
             continue
         if line.startswith("## "):
-            section, cur = None, None
+            close_rename()
+            section, cur, pending_from = None, None, None
             purpose = [] if re.match(r"^##\s+Purpose\s*$", line) else None
             if purpose is not None:
                 ops["PURPOSE"] = purpose
@@ -112,10 +121,14 @@ def parse_delta(text):
         if section == "RENAMED":
             fm, tm = FROM_RE.match(line), TO_RE.match(line)
             if fm:
+                close_rename()
                 pending_from = fm.group(1)
-            elif tm and pending_from is not None:
-                ops["RENAMED"].append((pending_from, tm.group(1)))
-                pending_from = None
+            elif tm:
+                if pending_from is None:
+                    ops["PROBLEMS"].append(f"RENAMED TO without a FROM: {tm.group(1)}")
+                else:
+                    ops["RENAMED"].append((pending_from, tm.group(1)))
+                    pending_from = None
             continue
         if section is None:
             continue
@@ -125,6 +138,7 @@ def parse_delta(text):
             ops[section].append(cur)
         elif cur is not None:
             cur[1].append(line)
+    close_rename()
     if ops["PURPOSE"] is not None:
         body = "\n".join(ops["PURPOSE"]).strip()
         ops["PURPOSE"] = body or None
@@ -159,7 +173,7 @@ def render(pre, blocks, tail):
 
 
 def apply_cap(cap, living_text, ops):
-    problems = []
+    problems = [f"{cap}: {p}" for p in ops.get("PROBLEMS", [])]
     if living_text is None:
         pre, blocks, tail = new_preamble(cap, ops.get("PURPOSE")), [], []
     else:
@@ -245,7 +259,7 @@ def write_tree(root, caps):
 
 def cmd_effective(args):
     try:
-        caps, _ = build_effective(args.living, args.change)
+        caps, _ = build_effective(args.living, args.change or [])
     except Refusal as r:
         print("refused: nothing written", file=sys.stderr)
         for p in r.problems:
@@ -307,6 +321,20 @@ def cmd_check(args):
         source_globs = [source_globs]
     if isinstance(reports, str):
         reports = [reports]
+    pending = args.pending if args.pending is not None else cfg.get("pending", [])
+    if isinstance(pending, str):
+        pending = [pending]
+    for entry in [*source_globs, *reports]:
+        parts = re.split(r"[\\/]+", entry)
+        if os.path.isabs(entry) or ".." in parts:
+            print(f"no evidence: path must be relative and stay inside the working directory: {entry}")
+            return 2
+    cwd = os.path.realpath(os.getcwd())
+    for r in reports:
+        real = os.path.realpath(r)
+        if os.path.commonpath([cwd, real]) != cwd:
+            print(f"no evidence: report resolves outside the working directory: {r}")
+            return 2
     if not reports:
         print("no evidence: no reports declared (config key `reports` or --reports)")
         return 2
@@ -347,10 +375,6 @@ def cmd_check(args):
                 else:
                     spec_ids[sid] = name
 
-    if n_scen == 0:
-        print(f"no evidence: spec directory holds no scenario: {args.spec}")
-        return 2
-
     # Source tokens.
     src_count = {}
     for path in expand(source_globs):
@@ -367,8 +391,12 @@ def cmd_check(args):
             scen_with_token.add(sid)
         else:
             problems.append(f"{tok}: token names unknown scenario {sid}")
+    pending_set = set(pending)
+    for sid in sorted(pending_set):
+        if sid not in spec_ids:
+            problems.append(f"{sid}: pending scenario not in spec")
     for sid in sorted(spec_ids):
-        if sid not in scen_with_token:
+        if sid not in scen_with_token and sid not in pending_set:
             problems.append(f"{sid}: no test token in sources")
 
     # Report results per token: list of "pass" / "skipped" / "failed" / "errored".
@@ -381,14 +409,26 @@ def cmd_check(args):
             continue
         for tc in root.iter("testcase"):
             status = "pass"
+            attr = (tc.get("status") or tc.get("result") or "").strip().lower()
             if tc.find("error") is not None:
                 status = "errored"
             elif tc.find("failure") is not None:
                 status = "failed"
-            elif tc.find("skipped") is not None:
+            elif tc.find("skipped") is not None or attr in NOT_RUN:
                 status = "skipped"
             for m in TOKEN_RE.finditer(tc.get("name", "")):
                 results.setdefault(f"{m.group(1)}#{m.group(2)}", []).append(status)
+    # Report-only tokens are validated too, but never credit a scenario.
+    for tok in sorted(results):
+        if tok in src_count:
+            continue
+        sid = tok.split("#")[0]
+        if sid not in spec_ids:
+            problems.append(f"{tok}: report token names unknown scenario {sid}")
+            continue
+        badk = sorted({s for s in results[tok] if s != "pass"})
+        if badk:
+            problems.append(f"{tok}: matching testcase {'/'.join(badk)}")
     for tok in sorted(src_count):
         if tok.split("#")[0] not in spec_ids:
             continue
@@ -404,7 +444,9 @@ def cmd_check(args):
         for p in problems:
             print(p)
         return 1
-    print(f"ok: {len(spec_ids)} scenarios, {len(src_count)} tests, all passing")
+    npend = len(pending_set)
+    pend = f" ({npend} pending)" if npend else ""
+    print(f"ok: {len(spec_ids)} scenarios{pend}, {len(src_count)} tests, all passing")
     return 0
 
 
@@ -414,14 +456,17 @@ def main(argv=None):
     for name in ("effective", "merge"):
         p = sub.add_parser(name)
         p.add_argument("--living", required=True)
-        p.add_argument("--change", required=True, nargs="+" if name == "effective" else None)
         if name == "effective":
+            p.add_argument("--change", nargs="*", default=[])
             p.add_argument("--out")
+        else:
+            p.add_argument("--change", required=True)
     p = sub.add_parser("check")
     p.add_argument("--spec", required=True)
     p.add_argument("--config")
     p.add_argument("--sources", nargs="+")
     p.add_argument("--reports", nargs="+")
+    p.add_argument("--pending", nargs="+")
     p.add_argument("--not-before", type=float, dest="not_before")
     args = ap.parse_args(argv)
     return {"effective": cmd_effective, "merge": cmd_merge, "check": cmd_check}[args.cmd](args)
