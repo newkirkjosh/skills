@@ -510,6 +510,211 @@ EOF
 refused "merge: a refusal in one capability writes nothing for another" "Ghost requirement"
 check "merge: refused merge leaves no new capability file" 'rc_eq 1 && [ ! -e "$root/living/billing" ]'
 
+# ---- fix pass 1: a created capability gets a Purpose that passes openspec strict validation ----
+# Contract: the Purpose body is the delta's own `## Purpose` section when it has one (verbatim);
+# otherwise a generated sentence of at least 50 characters that names the capability.
+# A living capability's Purpose is never touched. `merge` and `effective --out` stay byte-identical.
+purpose_of() { awk '/^## Purpose[[:space:]]*$/{f=1;next} /^## /{f=0} f' "$1" | tr -s '[:space:]' ' ' | sed 's/^ //;s/ $//'; }
+purpose_len() { purpose_of "$1" | wc -c; }
+
+living_fixture
+mkdir -p "$root/change/specs/billing" "$root/change/specs/invoicing"
+cat > "$root/change/specs/billing/spec.md" <<'EOF'
+## ADDED Requirements
+
+### Requirement: Invoice totals
+The system SHALL total invoices.
+
+#### Scenario: [billing/sum] Sum of lines
+- **WHEN** an invoice has lines
+- **THEN** the total is their sum
+EOF
+cat > "$root/change/specs/invoicing/spec.md" <<'EOF'
+## Purpose
+Lets customers receive itemised invoices for every completed order placed.
+
+## ADDED Requirements
+
+### Requirement: Invoice delivery
+The system SHALL email invoices.
+
+#### Scenario: [invoicing/email] Invoice emailed
+- **WHEN** an order completes
+- **THEN** an invoice is emailed
+EOF
+cp -r "$root/living" "$root/living-p"
+run effective --living living --change change --out eff-p
+check "purpose: effective --out exits 0 for created capabilities" 'rc_eq 0'
+run merge --living living-p --change change
+check "purpose: merge exits 0 for created capabilities" 'rc_eq 0'
+check "purpose: a created capability without a delta Purpose gets 50+ characters (effective --out)" '[ "$(purpose_len "$root/eff-p/billing/spec.md")" -ge 50 ]'
+check "purpose: a created capability without a delta Purpose gets 50+ characters (merge)" '[ "$(purpose_len "$root/living-p/billing/spec.md")" -ge 50 ]'
+check "purpose: the generated Purpose names the capability" 'purpose_of "$root/living-p/billing/spec.md" | grep -qi billing'
+check "purpose: the generated Purpose is not the TBD placeholder" '! purpose_of "$root/living-p/billing/spec.md" | grep -qx TBD'
+check "purpose: a delta's own Purpose section is used verbatim" '[ "$(purpose_of "$root/living-p/invoicing/spec.md")" = "Lets customers receive itemised invoices for every completed order placed." ]'
+check "purpose: the delta Purpose is not duplicated or left as a stray section" '[ "$(grep -c "^## Purpose" "$root/living-p/invoicing/spec.md")" -eq 1 ]'
+check "purpose: merge and effective --out stay byte-identical" 'diff -r "$root/eff-p" "$root/living-p" >/dev/null'
+check "purpose: an existing capability keeps its Purpose" '[ "$(purpose_of "$root/living-p/onboarding/spec.md")" = "Onboarding." ]'
+
+# ---- fix pass 2: effective applies several active changes at once ----
+# Contract: `effective --living DIR --change DIR [DIR ...] [--out DIR]`. The change folders are applied
+# in the order given, each against the result of the one before, so a later change can modify what an
+# earlier one added. Any refusal under the single-change rules (duplicate requirement name, duplicate
+# scenario ID, missing MODIFIED/REMOVED/RENAMED target, foreign ID prefix) refuses the whole call:
+# exit 1, the offender named, nothing written. A single --change behaves as before.
+two_changes() {
+  living_fixture
+  mkdir -p "$root/c1/specs/onboarding" "$root/c1/specs/billing" "$root/c2/specs/onboarding" "$root/c2/specs/billing"
+  cat > "$root/c1/specs/onboarding/spec.md" <<'EOF'
+## ADDED Requirements
+
+### Requirement: Name length
+The system SHALL cap names at 80 characters.
+
+#### Scenario: [onboarding/too-long] Name too long
+- **WHEN** the name exceeds 80 characters
+- **THEN** the form is rejected
+EOF
+  cat > "$root/c1/specs/billing/spec.md" <<'EOF'
+## ADDED Requirements
+
+### Requirement: Invoice totals
+The system SHALL total invoices.
+
+#### Scenario: [billing/sum] Sum of lines
+- **WHEN** an invoice has lines
+- **THEN** the total is their sum
+EOF
+  cat > "$root/c2/specs/onboarding/spec.md" <<'EOF'
+## MODIFIED Requirements
+
+### Requirement: Name length
+The system SHALL cap names at 60 characters (C2-BODY).
+
+#### Scenario: [onboarding/too-long] Name too long
+- **WHEN** the name exceeds 60 characters
+- **THEN** the form is rejected
+EOF
+  cat > "$root/c2/specs/billing/spec.md" <<'EOF'
+## ADDED Requirements
+
+### Requirement: Refunds
+The system SHALL refund invoices.
+
+#### Scenario: [billing/refund] Refund issued
+- **WHEN** an invoice is refunded
+- **THEN** the amount is returned
+EOF
+}
+multi_refused() { # description, offender... : effective with the changes in $changes refuses, names offenders, writes nothing
+  local desc="$1"; shift; local o ok=1
+  run effective --living living --change $changes --out eff-m
+  rc_eq 1 || ok=0
+  for o in "$@"; do has "$o" || ok=0; done
+  [ ! -e "$root/eff-m" ] || ok=0
+  if [ "$ok" = 1 ]; then pass=$((pass + 1)); echo "ok   $desc"; else fail=$((fail + 1)); echo "FAIL $desc (rc=$rc)"; fi
+}
+
+two_changes
+before=$(tree_hash "$root/living")
+run effective --living living --change c1 c2 --out eff-m
+check "multi: two changes in order exit 0" 'rc_eq 0'
+check "multi: the living spec is untouched" '[ "$(tree_hash "$root/living")" = "$before" ]'
+check "multi: a later change modifies what an earlier one added" 'grep -q "C2-BODY" "$root/eff-m/onboarding/spec.md" && ! grep -q "cap names at 80" "$root/eff-m/onboarding/spec.md"'
+check "multi: both changes land in a capability both create" 'grep -q "billing/sum" "$root/eff-m/billing/spec.md" && grep -q "billing/refund" "$root/eff-m/billing/spec.md"'
+check "multi: the living capability's other requirements are kept" 'grep -q "onboarding/empty-name" "$root/eff-m/onboarding/spec.md"'
+run effective --living living --change c1 c2
+check "multi: stdout form includes both changes" 'rc_eq 0 && has C2-BODY && has billing/refund && has billing/sum'
+run effective --living living --change c1
+check "multi: a single --change still works" 'rc_eq 0 && has "cap names at 80"'
+changes="c2 c1"; multi_refused "multi: the order matters, a modify before its add is refused" "Name length"
+changes="c1 c1"; multi_refused "multi: the same change twice is refused as duplicates" "Name length"
+
+# a spec effective for every active change lets check pass before the archive commit
+two_changes
+run effective --living living --change c1 c2 --out eff-m
+src "$root/tests/a.txt" onboarding/empty-name#a onboarding/trim#b onboarding/banner#c onboarding/too-long#d billing/sum#e billing/refund#f
+junit "$root/reports/j.xml" "onboarding/empty-name#a t|pass" "onboarding/trim#b t|pass" "onboarding/banner#c t|pass" "onboarding/too-long#d t|pass" "billing/sum#e t|pass" "billing/refund#f t|pass"
+run check --spec living --sources 'tests/*.txt' --reports reports/j.xml --not-before "$nb"
+check "multi: check against the living spec alone rejects pre-archive tokens" 'rc_eq 1 && has onboarding/too-long'
+run check --spec eff-m --sources 'tests/*.txt' --reports reports/j.xml --not-before "$nb"
+check "multi: check against the multi-change effective spec exits 0" 'rc_eq 0'
+
+# conflicts between two active changes
+two_changes
+cat > "$root/c2/specs/billing/spec.md" <<'EOF'
+## ADDED Requirements
+
+### Requirement: Invoice totals
+The system SHALL total invoices differently.
+
+#### Scenario: [billing/sum-two] Another sum
+- **WHEN** a
+- **THEN** b
+EOF
+changes="c1 c2"; multi_refused "multi: two changes adding the same requirement name are refused" "Invoice totals"
+two_changes
+cat > "$root/c2/specs/billing/spec.md" <<'EOF'
+## ADDED Requirements
+
+### Requirement: Invoice sums
+The system SHALL sum invoices.
+
+#### Scenario: [billing/sum] Same ID, other requirement
+- **WHEN** a
+- **THEN** b
+EOF
+changes="c1 c2"; multi_refused "multi: two changes adding the same scenario ID are refused" "billing/sum"
+two_changes
+cat > "$root/c2/specs/onboarding/spec.md" <<'EOF'
+## REMOVED Requirements
+
+### Requirement: Name trimming
+**Reason**: x.
+**Migration**: none.
+EOF
+cat > "$root/c1/specs/onboarding/spec.md" <<'EOF'
+## REMOVED Requirements
+
+### Requirement: Name trimming
+**Reason**: y.
+**Migration**: none.
+EOF
+changes="c1 c2"; multi_refused "multi: two changes removing the same requirement are refused" "Name trimming"
+two_changes
+cat > "$root/c2/specs/onboarding/spec.md" <<'EOF'
+## MODIFIED Requirements
+
+### Requirement: Name trimming
+The system SHALL trim names (C2-BODY).
+
+#### Scenario: [onboarding/trim] Whitespace trimmed
+- **WHEN** a
+- **THEN** b
+EOF
+cat > "$root/c1/specs/onboarding/spec.md" <<'EOF'
+## REMOVED Requirements
+
+### Requirement: Name trimming
+**Reason**: y.
+**Migration**: none.
+EOF
+changes="c1 c2"; multi_refused "multi: modifying a requirement an earlier change removed is refused" "Name trimming"
+
+# ---- fix pass 3: check needs a spec to check against ----
+# Contract: `check --spec DIR` exits 2 (no evidence) and names DIR when DIR does not exist, and also
+# when it exists but holds no scenario (an empty directory, or specs without any `#### Scenario:`).
+# Nothing to prove is not proof, so it never reads as "ok: 0 scenarios".
+base; run check --spec nonexistent-spec --sources 'tests/*.txt' --reports reports/j.xml --not-before "$nb"
+check "check: a missing --spec directory exits 2 and names it (sources hold tokens)" 'rc_eq 2 && has nonexistent-spec'
+base; : > "$root/tests/a.txt"; run check --spec nonexistent-spec --sources 'tests/*.txt' --reports reports/j.xml --not-before "$nb"
+check "check: a missing --spec directory exits 2 even when sources hold no tokens" 'rc_eq 2 && has nonexistent-spec && lacks "ok:"'
+base; mkdir -p "$root/spec-empty"; : > "$root/tests/a.txt"; run check --spec spec-empty --sources 'tests/*.txt' --reports reports/j.xml --not-before "$nb"
+check "check: an empty --spec directory exits 2 and names it" 'rc_eq 2 && has spec-empty && lacks "ok:"'
+base; mkdir -p "$root/spec-none/cap"; printf '# cap Specification\n\n## Requirements\n' > "$root/spec-none/cap/spec.md"; : > "$root/tests/a.txt"
+run check --spec spec-none --sources 'tests/*.txt' --reports reports/j.xml --not-before "$nb"
+check "check: a --spec directory whose specs hold no scenario exits 2 and names it" 'rc_eq 2 && has spec-none && lacks "ok:"'
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
