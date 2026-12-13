@@ -187,11 +187,31 @@ def apply_cap(cap, living_text, ops):
     else:
         pre, blocks, tail = split_blocks(living_text.splitlines())
     blocks = [(n, list(ls)) for n, ls in blocks]
+    original = {n for n, _ in blocks}
     targets = [n for n, _ in ops["MODIFIED"]] + [n for n, _ in ops["REMOVED"]] + [o for o, _ in ops["RENAMED"]]
     repeated = sorted({n for n in targets if targets.count(n) > 1})
     if repeated:
         problems.extend(f"{cap}: requirement targeted more than once in one delta: {n}" for n in repeated)
         return None, problems
+    added = [n for n, _ in ops["ADDED"]]
+    new_names = [n for _, n in ops["RENAMED"]]
+    for kind in ("MODIFIED", "REMOVED"):
+        for n, _ in ops[kind]:
+            if n not in original:
+                problems.append(f"{cap}: {kind} requirement not found in the living spec before this delta: {n}")
+    for old, new in ops["RENAMED"]:
+        if old not in original:
+            problems.append(f"{cap}: RENAMED requirement not found in the living spec before this delta: {old}")
+        if new in original:
+            problems.append(f"{cap}: RENAMED to a name that already exists in the living spec: {new}")
+        if new in added:
+            problems.append(f"{cap}: RENAMED to a name that is also ADDED: {new}")
+        if new in [n for kind in ("MODIFIED", "REMOVED") for n, _ in ops[kind]] or new in [o for o, _ in ops["RENAMED"]]:
+            problems.append(f"{cap}: RENAMED to a name that is also the target of another operation: {new}")
+        if new_names.count(new) > 1:
+            problems.append(f"{cap}: requirement is the RENAMED target more than once: {new}")
+    if len(problems) > len(ops.get("PROBLEMS", [])):
+        return None, sorted(set(problems), key=problems.index)
 
     def find(name):
         for i, (n, _) in enumerate(blocks):
@@ -241,6 +261,20 @@ def apply_cap(cap, living_text, ops):
     return render(pre, blocks, tail), problems
 
 
+def path_problem(path, label):
+    """Message when `path` is not relative to the working directory or has a symlinked component
+    (each component at or below the working directory is checked, the last included), else None."""
+    parts = [c for c in path.split("/") if c not in ("", ".")]
+    if os.path.isabs(path) or ".." in parts:
+        return f"{path}: {label} must be a relative path that stays inside the working directory"
+    cur = ""
+    for c in parts:
+        cur = os.path.join(cur, c)
+        if os.path.islink(cur):
+            return f"{cur}: {label} has a symlinked path component ({path}); refusing to read or write through it"
+    return None
+
+
 def symlink_problems(root, label="spec tree"):
     """Messages for a symlinked root, capability directory or spec.md under it."""
     if os.path.islink(root):
@@ -260,6 +294,13 @@ def build_effective(living_dir, changes):
     """({capability: text} for the whole effective tree, touched), or raise Refusal.
 
     Changes apply in order, each against the result of the one before."""
+    problems = []
+    for label, p in [("--living", living_dir)] + [("--change", c) for c in changes]:
+        msg = path_problem(p, label)
+        if msg:
+            problems.append(msg)
+    if problems:
+        raise Refusal(problems)
     problems = symlink_problems(living_dir)
     for change in changes:
         problems.extend(symlink_problems(os.path.join(change, "specs"), "change specs directory"))
@@ -390,6 +431,11 @@ def cmd_clean(args):
         print("refused: no reports declared (config key `reports` or --reports)")
         return 2
     err = validate_paths(reports, reports, forbid_dir=True)
+    if not err:
+        for r in reports:
+            err = path_problem(os.path.dirname(r), "report parent directory")
+            if err:
+                break
     if err:
         print(f"refused: nothing deleted: {err}")
         return 2
@@ -436,14 +482,23 @@ def evaluated_layers(contract_path):
 
 
 def find_tasks(key):
+    """(tasks.md path or None, refusal message or None) for a pending change name."""
     for base in (os.path.join("openspec", "changes", key), os.path.join("openspec", "changes", "archive", key)):
+        msg = path_problem(base, "change directory")
+        if msg:
+            return None, msg
         p = os.path.join(base, "tasks.md")
         if os.path.isfile(p):
-            return p
-    return None
+            return p, None
+    return None, None
 
 
 def cmd_check(args):
+    if not os.path.isabs(args.spec):
+        msg = path_problem(args.spec, "--spec")
+        if msg:
+            print(f"no evidence: {msg}")
+            return 2
     if not os.path.isdir(args.spec):
         print(f"no evidence: spec directory missing: {args.spec}")
         return 2
@@ -461,6 +516,10 @@ def cmd_check(args):
     for key, ids in pending_cfg.items():
         if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
             print(f"no evidence: config pending.{key} must be an array of scenario IDs: {args.config}")
+            return 2
+    for key in pending_cfg:
+        if not re.match(r"^[a-z0-9][a-z0-9-]*$", key):
+            print(f"no evidence: malformed pending key (a change name, [a-z0-9-]): {key}")
             return 2
     err = validate_paths([*source_globs, *reports], reports)
     if err:
@@ -524,7 +583,10 @@ def cmd_check(args):
             problems.append(f"{tok}: token names unknown scenario {sid}")
     pending_set = set()
     for key in sorted(pending_cfg):
-        tasks = find_tasks(key)
+        tasks, msg = find_tasks(key)
+        if msg:
+            problems.append(msg)
+            continue
         if tasks is None:
             problems.append(f"{key}: pending change not found: {key}")
             continue
@@ -620,7 +682,7 @@ def main(argv=None):
         p = sub.add_parser(name)
         p.add_argument("--living", required=True)
         if name == "effective":
-            p.add_argument("--change", nargs="*", default=[])
+            p.add_argument("--change", nargs="*", action="extend", default=[])
             p.add_argument("--out")
         else:
             p.add_argument("--change", required=True)
