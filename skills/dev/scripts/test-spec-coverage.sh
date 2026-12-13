@@ -1891,6 +1891,148 @@ check "X2: without tomllib the script exits 2" 'rc_eq 2'
 check "X2: without tomllib it says python 3.11 or newer is required" 'has "python 3.11 or newer required"'
 check "X2: without tomllib there is no traceback" 'lacks Traceback'
 
+# ---- fix pass 11 (AA1): an emptied capability is deleted, not written requirement-less ----
+# Contract: when a delta leaves a capability with no requirements, merge deletes its spec.md (and the
+# directory if then empty) and prints "removed: <cap>"; effective --out omits it; other capabilities are untouched.
+aa1_fixture() {
+  living_fixture; mkdir -p "$root/living/billing"
+  printf '# billing Specification\n\n## Requirements\n\n### Requirement: Invoice totals\nThe system SHALL total invoices.\n\n#### Scenario: [billing/sum] Sum of lines\n- **WHEN** an invoice has lines\n- **THEN** the total is their sum\n' > "$root/living/billing/spec.md"
+  delta <<'EOF'
+## REMOVED Requirements
+
+### Requirement: Name validation
+**Reason**: x.
+**Migration**: none.
+
+### Requirement: Name trimming
+**Reason**: x.
+**Migration**: none.
+
+### Requirement: Legacy banner
+**Reason**: x.
+**Migration**: none.
+EOF
+}
+aa1_fixture; bill=$(sha256sum "$root/living/billing/spec.md")
+run merge --living living --change change
+check "AA1: merge removing a capability's last requirement exits 0" 'rc_eq 0'
+check "AA1: merge deletes the emptied capability's spec.md and its empty directory" '[ ! -e "$root/living/onboarding/spec.md" ] && [ ! -e "$root/living/onboarding" ]'
+check "AA1: merge prints removed: onboarding" 'has "removed: onboarding"'
+check "AA1: merge leaves another capability untouched" '[ "$(sha256sum "$root/living/billing/spec.md")" = "$bill" ]'
+src "$root/tests/a.txt" billing/sum#adds; junit "$root/reports/j.xml" "billing/sum#adds a|pass"
+run check --spec living --sources 'tests/*.txt' --reports reports/j.xml --not-before "$nb"
+check "AA1: check on the merged living tree with tokens only for the remaining capability exits 0" 'rc_eq 0 && lacks "unknown scenario"'
+aa1_fixture
+run effective --living living --change change --out eff-aa1
+check "AA1: effective --out omits the emptied capability" 'rc_eq 0 && [ ! -e "$root/eff-aa1/onboarding/spec.md" ] && [ -f "$root/eff-aa1/billing/spec.md" ]'
+src "$root/tests/a.txt" billing/sum#adds; junit "$root/reports/j.xml" "billing/sum#adds a|pass"
+run check --spec eff-aa1 --sources 'tests/*.txt' --reports reports/j.xml --not-before "$nb"
+check "AA1: check on the effective tree with tokens only for the remaining capability exits 0" 'rc_eq 0'
+aa1_fixture; run effective --living living --change change
+check "AA1: effective stdout does not print the emptied capability's heading" 'rc_eq 0 && lacks "onboarding Specification"'
+# control: removing only some requirements keeps the capability
+aa1_fixture
+delta <<'EOF'
+## REMOVED Requirements
+
+### Requirement: Legacy banner
+**Reason**: x.
+**Migration**: none.
+EOF
+run merge --living living --change change
+check "AA1: removing only some requirements keeps the capability's spec.md" 'rc_eq 0 && [ -f "$root/living/onboarding/spec.md" ] && lacks "removed: onboarding"'
+
+# ---- fix pass 11 (AA2): writes never truncate in place ----
+# Contract: each spec.md is written by creating a new file in the same directory and renaming it over the
+# destination; a destination with a link count above 1 is refused (exit 1, nothing written, named).
+aa2_fixture() {
+  living_fixture; mkdir -p "$root/change/specs/billing"
+  delta <<'EOF'
+## ADDED Requirements
+
+### Requirement: Name length
+The system SHALL cap names at 80 characters.
+
+#### Scenario: [onboarding/too-long] Name too long
+- **WHEN** the name exceeds 80 characters
+- **THEN** the form is rejected
+EOF
+  printf '## ADDED Requirements\n\n### Requirement: Invoice totals\nThe system SHALL total invoices.\n\n#### Scenario: [billing/sum] Sum of lines\n- **WHEN** x\n- **THEN** y\n' > "$root/change/specs/billing/spec.md"
+  victim="$work/victim-$n.md"; rm -f "$victim"
+}
+aa2_fixture; ln "$root/living/onboarding/spec.md" "$victim"; vh=$(sha256sum "$victim"); lh=$(sha256sum "$root/living/onboarding/spec.md")
+run merge --living living --change change
+check "AA2: merge into a hard-linked spec.md exits 1 naming it" 'rc_eq 1 && has onboarding/spec.md'
+check "AA2: the file hard-linked to the destination is unchanged" '[ "$(sha256sum "$victim")" = "$vh" ]'
+check "AA2: the refused destination is unchanged and nothing else is written" '[ "$(sha256sum "$root/living/onboarding/spec.md")" = "$lh" ] && [ ! -e "$root/living/billing" ]'
+aa2_fixture; mkdir -p "$root/eff-aa2/onboarding"; printf 'victim body\n' > "$victim"; ln "$victim" "$root/eff-aa2/onboarding/spec.md"; vh=$(sha256sum "$victim")
+run effective --living living --change change --out eff-aa2
+check "AA2: effective --out onto a hard-linked spec.md exits 1 naming it" 'rc_eq 1 && has onboarding/spec.md'
+check "AA2: effective --out leaves the hard-linked file unchanged and writes nothing else" '[ "$(sha256sum "$victim")" = "$vh" ] && [ ! -e "$root/eff-aa2/billing" ]'
+aa2_fixture; : > "$work/aa2-tmp-$n"
+run merge --living living --change change
+check "AA2: a normal merge (link count 1) still works" 'rc_eq 0 && grep -q onboarding/too-long "$root/living/onboarding/spec.md" && [ -f "$root/living/billing/spec.md" ]'
+check "AA2: a normal merge leaves no temporary file behind" '[ "$(find "$root/living" -type f | wc -l)" -eq 2 ]'
+aa2_fixture; before=$(tree_hash "$root/living"); run merge --living living --change change; run merge --living living --change change
+check "AA2: merging the same delta twice never leaves the destination linked or half-written" '[ -f "$root/living/onboarding/spec.md" ] && [ "$(stat -c %h "$root/living/onboarding/spec.md")" -eq 1 ]'
+
+# ---- fix pass 11 (AA3): a report entry may be a glob ----
+# Contract: expanded with the same contained walker as sources. check: each pattern must match at least one
+# fresh report (else it is a missing report, named); every matched file is read and checked for freshness.
+# clean: every current match is validated and deleted, all-or-nothing; a pattern matching nothing is fine.
+aa3_dir=build/test-results/test
+aa3_fixture() { # tokens split across two matches of a glob; j.xml removed
+  base; rm -f "$root/reports/j.xml"; mkdir -p "$root/$aa3_dir"
+  junit "$root/$aa3_dir/a.xml" "${base_pass[0]}" "${base_pass[1]}"; junit "$root/$aa3_dir/b.xml" "${base_pass[2]}"
+}
+gck() { run check --spec spec --sources 'tests/*.txt' --not-before "$nb" --reports "$@"; }
+aa3_fixture; gck "$aa3_dir/*.xml"
+check "AA3: a glob matching two fresh reports with tokens split across them exits 0" 'rc_eq 0'
+aa3_fixture; printf 'reports = ["%s/*.xml"]\nsources = ["tests/*.txt"]\n' "$aa3_dir" > "$root/coverage.toml"
+run check --config coverage.toml --spec spec --not-before "$nb"
+check "AA3: a glob in the config's reports works the same" 'rc_eq 0'
+aa3_fixture; gck "$aa3_dir/?.xml"
+check "AA3: ? matches reports" 'rc_eq 0'
+aa3_fixture; gck "$aa3_dir/[ab].xml"
+check "AA3: [..] matches reports" 'rc_eq 0'
+aa3_fixture; mkdir -p "$root/build/test-results/test/sub"; mv "$root/$aa3_dir/b.xml" "$root/$aa3_dir/sub/b.xml"; gck 'build/**/*.xml'
+check "AA3: ** reaches reports in nested directories" 'rc_eq 0'
+aa3_fixture; touch -d "@$((now - 7200))" "$root/$aa3_dir/b.xml"; gck "$aa3_dir/*.xml"
+check "AA3: one stale file matched by the glob exits 1 naming it" 'rc_eq 1 && has "$aa3_dir/b.xml" && has stale'
+aa3_fixture; junit "$root/$aa3_dir/b.xml" "onboarding/trim#strips trims|fail"; gck "$aa3_dir/*.xml"
+check "AA3: a failing testcase in a matched file exits 1 naming its token" 'rc_eq 1 && has_tok onboarding/trim#strips'
+aa3_fixture; gck "nothing/*.xml"
+check "AA3: a glob matching nothing as the only entry exits 2 naming the pattern" 'rc_eq 2 && has "nothing/*.xml" && lacks "ok:"'
+aa3_fixture; junit "$root/reports/j.xml" "${base_pass[@]}"; gck reports/j.xml "nothing/*.xml"
+check "AA3: a glob matching nothing beside a fresh report exits 1 naming the pattern" 'rc_eq 1 && has "nothing/*.xml"'
+aa3_fixture; gck "$aa3_dir/*.xml" "other/*.xml"
+check "AA3: a matching glob beside a pattern that matches nothing is a partial set (exit 1)" 'rc_eq 1 && has "other/*.xml"'
+aa3_fixture; junit "$root/reports/j.xml" "${base_pass[@]}"; gck reports/j.xml
+check "AA3: a plain report path behaves as before" 'rc_eq 0'
+# refusals on glob patterns (J1 rules and containment)
+for bad in 'build/*.json' '.hidden/*.xml' 'openspec/*.xml' '../*.xml' '/tmp/*.xml'; do
+  aa3_fixture; gck "$bad"
+  check "AA3: the glob $bad is refused (exit 2) naming it" 'rc_eq 2 && has "$bad" && lacks "ok:"'
+done
+aa3_fixture; m3_outside; junit "$m3o/x.xml" "onboarding/ghost#leak g|pass"; ln -s "$m3o" "$root/build/test-results/ext"
+gck 'build/test-results/*/*.xml'
+check "AA3: a glob reaching a symlinked directory is refused (exit 2) naming the link" 'rc_eq 2 && has build/test-results/ext && lacks "ok:" && lacks_tok onboarding/ghost#leak'
+# clean
+aa3_clean_fixture() { aa3_fixture; valid_xml "$root/$aa3_dir/a.xml"; valid_xml "$root/$aa3_dir/b.xml"; mkdir -p "$root/build/test-results/other"; valid_xml "$root/build/test-results/other/keep.xml"; }
+aa3_clean_fixture; run clean --reports "$aa3_dir/*.xml"
+check "AA3: clean deletes every file the glob matches" 'rc_eq 0 && [ ! -e "$root/$aa3_dir/a.xml" ] && [ ! -e "$root/$aa3_dir/b.xml" ]'
+check "AA3: clean keeps an unmatched sibling and names the removed files" '[ -e "$root/build/test-results/other/keep.xml" ] && has "$aa3_dir/a.xml" && has "$aa3_dir/b.xml" && lacks keep.xml'
+aa3_clean_fixture; printf 'reports = ["%s/*.xml"]\n' "$aa3_dir" > "$root/coverage.toml"; run clean --config coverage.toml
+check "AA3: clean with a glob from the config deletes the matches" 'rc_eq 0 && [ ! -e "$root/$aa3_dir/a.xml" ] && [ -e "$root/build/test-results/other/keep.xml" ]'
+aa3_clean_fixture; run clean --reports "nothing/*.xml"
+check "AA3: clean with a glob matching nothing exits 0 and deletes nothing" 'rc_eq 0 && [ -e "$root/$aa3_dir/a.xml" ]'
+aa3_clean_fixture; printf 'not xml at all\n' > "$root/$aa3_dir/b.xml"; run clean --reports "$aa3_dir/*.xml"
+check "AA3: clean with one non-JUnit match is all-or-nothing (exit 2, names it, deletes nothing)" 'rc_eq 2 && has "$aa3_dir/b.xml" && [ -e "$root/$aa3_dir/a.xml" ] && [ -e "$root/$aa3_dir/b.xml" ]'
+aa3_clean_fixture; m3_outside; valid_xml "$m3o/x.xml"; ln -s "$m3o" "$root/build/test-results/ext"; run clean --reports 'build/test-results/*/*.xml'
+check "AA3: clean with a glob reaching a symlinked directory is refused (exit 2) and deletes nothing" 'rc_eq 2 && has build/test-results/ext && [ -e "$m3o/x.xml" ] && [ -e "$root/$aa3_dir/a.xml" ]'
+aa3_clean_fixture; run clean --reports "$aa3_dir/*.xml" "../*.xml"
+check "AA3: clean with a .. glob is refused (exit 2) and deletes nothing" 'rc_eq 2 && [ -e "$root/$aa3_dir/a.xml" ]'
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
