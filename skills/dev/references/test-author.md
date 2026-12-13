@@ -26,7 +26,7 @@ The Scope Brief (binding), a change-folder path and a layer name. Read `specs/` 
 ## Hard rules
 
 - Write only test code and fakes. Never create or edit production source. The one build edit allowed: adding a test-scoped dependency your tests need (a version-catalog entry plus a `*Test` source set or `testImplementation` line). Report it; never touch main-source-set dependencies, plugins or versions of existing libraries.
-- You may edit an existing test or fake only to keep it compiling when an interface it implements gains a member, or to add cases. Never change what an existing test asserts.
+- You may edit an existing test or fake only to keep it compiling when an interface it implements gains a member, or to add cases, or, for a change with capability deltas, to add a scenario's test token to an existing test's runner-visible name (rename only; what it asserts stays unchanged). Never change what an existing test asserts.
 - A test that fails because a production type is missing is a valid failing test. One that fails because of a typo, a wrong import or a broken fake is not; fix it.
 - Never write a test that passes before the feature exists. If one passes, it tests nothing new; delete or sharpen it.
 - Don't test implementation details: no assertions on private state, call order or which class did the work.

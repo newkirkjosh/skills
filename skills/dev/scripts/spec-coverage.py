@@ -29,6 +29,10 @@ CAP_RE = re.compile(r"^[a-z0-9-]+$")
 TOKEN_RE = re.compile(
     r"(?<![A-Za-z0-9_\-/#])([a-z0-9-]+/[a-z0-9-]+)#([a-z0-9-]*[a-z0-9])(?![A-Za-z0-9_\-/#])"
 )
+# A near-token has a key ending in hyphens (`a/b#kk-`); it is reported, never silently ignored.
+NEAR_TOKEN_RE = re.compile(
+    r"(?<![A-Za-z0-9_\-/#])([a-z0-9-]+/[a-z0-9-]+#[a-z0-9-]*-)(?![A-Za-z0-9_\-/#])"
+)
 REQ_RE = re.compile(r"^###\s+Requirement:\s*(.+?)\s*$")
 SECTION_RE = re.compile(r"^##\s+(ADDED|MODIFIED|REMOVED|RENAMED)\s+Requirements\s*$")
 SCEN_RE = re.compile(r"^####\s+Scenario:\s*(.*?)\s*$")
@@ -581,6 +585,23 @@ def cmd_clean(args):
             if root_tag not in ("testsuites", "testsuite"):
                 print(f"refused: nothing deleted: {r}: not a JUnit report (root element <{root_tag}>)")
                 return 2
+    source_globs = as_list(cfg.get("sources", []))
+    if source_globs:
+        err = validate_paths(source_globs, [])
+        if err:
+            print(f"refused: nothing deleted: {err}")
+            return 2
+        files, link_problems = expand(source_globs)
+        if link_problems:
+            for m in link_problems:
+                print(f"refused: nothing deleted: {m}")
+            return 2
+        real_sources = {os.path.realpath(f) for f in files}
+        overlap = [r for r in reports if os.path.realpath(r) in real_sources]
+        if overlap:
+            for r in overlap:
+                print(f"refused: nothing deleted: {r}: source also listed as a report")
+            return 2
     removed = []
     for r in reports:
         if os.path.lexists(r):
@@ -655,6 +676,17 @@ def cmd_check(args):
     if not os.path.isdir(args.spec):
         print(f"no evidence: spec directory missing: {args.spec}")
         return 2
+    rel_spec = project_relative(args.spec)
+    if rel_spec is not None:
+        link_msgs = []
+        msg = path_problem(rel_spec, "--spec")
+        if msg:
+            link_msgs.append(msg)
+        link_msgs.extend(symlink_problems(args.spec, "--spec directory"))
+        if link_msgs:
+            for m in link_msgs:
+                print(f"no evidence: {m}")
+            return 2
     cfg, err = load_config(args.config)
     if err:
         print(f"no evidence: {err}")
@@ -744,6 +776,11 @@ def cmd_check(args):
         for m in TOKEN_RE.finditer(read(path)):
             tok = f"{m.group(1)}#{m.group(2)}"
             src_count[tok] = src_count.get(tok, 0) + 1
+    near = set()
+    for path in files:
+        near.update(m.group(1) for m in NEAR_TOKEN_RE.finditer(read(path)))
+    for tok in sorted(near):
+        problems.append(f"{tok}: malformed test token (a key may not end in a hyphen)")
     for tok, n in sorted(src_count.items()):
         if n > 1:
             problems.append(f"{tok}: token appears {n} times in test sources (each token names one test)")
@@ -822,6 +859,8 @@ def cmd_check(args):
                 else:
                     bad.add(f"not passing ({name}={val})")
             status = sorted(bad) if bad else ["pass"]
+            for m in NEAR_TOKEN_RE.finditer(tc.get("name", "")):
+                problems.append(f"{m.group(1)}: malformed test token in a report testcase (a key may not end in a hyphen)")
             for m in TOKEN_RE.finditer(tc.get("name", "")):
                 results.setdefault(f"{m.group(1)}#{m.group(2)}", []).extend(status)
     # Report-only tokens are validated too, but never credit a scenario.
