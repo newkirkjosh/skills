@@ -187,6 +187,11 @@ def apply_cap(cap, living_text, ops):
     else:
         pre, blocks, tail = split_blocks(living_text.splitlines())
     blocks = [(n, list(ls)) for n, ls in blocks]
+    targets = [n for n, _ in ops["MODIFIED"]] + [n for n, _ in ops["REMOVED"]] + [o for o, _ in ops["RENAMED"]]
+    repeated = sorted({n for n in targets if targets.count(n) > 1})
+    if repeated:
+        problems.extend(f"{cap}: requirement targeted more than once in one delta: {n}" for n in repeated)
+        return None, problems
 
     def find(name):
         for i, (n, _) in enumerate(blocks):
@@ -236,13 +241,32 @@ def apply_cap(cap, living_text, ops):
     return render(pre, blocks, tail), problems
 
 
+def symlink_problems(root, label="spec tree"):
+    """Messages for a symlinked root, capability directory or spec.md under it."""
+    if os.path.islink(root):
+        return [f"{root}: {label} is a symlink; refusing to read or write through it"]
+    out = []
+    if os.path.isdir(root):
+        for name in sorted(os.listdir(root)):
+            d = os.path.join(root, name)
+            if os.path.islink(d):
+                out.append(f"{d}: capability directory is a symlink; refusing to read or write through it")
+            elif os.path.isdir(d) and os.path.islink(os.path.join(d, "spec.md")):
+                out.append(f"{os.path.join(d, 'spec.md')}: spec.md is a symlink; refusing to read or write through it")
+    return out
+
+
 def build_effective(living_dir, changes):
     """({capability: text} for the whole effective tree, touched), or raise Refusal.
 
     Changes apply in order, each against the result of the one before."""
+    problems = symlink_problems(living_dir)
+    for change in changes:
+        problems.extend(symlink_problems(os.path.join(change, "specs"), "change specs directory"))
+    if problems:
+        raise Refusal(problems)
     caps = {c: read(p) for c, p in list_caps(living_dir).items()}
     touched = set()
-    problems = []
     for change in changes:
         for cap, path in list_caps(os.path.join(change, "specs")).items():
             if not CAP_RE.match(cap):
@@ -250,6 +274,8 @@ def build_effective(living_dir, changes):
                 continue
             text, probs = apply_cap(cap, caps.get(cap), parse_delta(read(path)))
             problems.extend(f"{change}: {p}" for p in probs)
+            if text is None:
+                continue
             caps[cap] = text
             touched.add(cap)
     if problems:
@@ -274,6 +300,16 @@ def cmd_effective(args):
             print(p)
         return 1
     if args.out:
+        bad = symlink_problems(args.out, "--out directory")
+        for cap in caps:
+            d = os.path.join(args.out, cap)
+            if os.path.islink(d) or os.path.islink(os.path.join(d, "spec.md")):
+                bad.append(f"{d}: would be written through a symlink; refusing")
+        if bad:
+            print("refused: nothing written", file=sys.stderr)
+            for p in bad:
+                print(p)
+            return 1
         os.makedirs(args.out, exist_ok=True)
         write_tree(args.out, caps)
         print(f"wrote {len(caps)} capabilities to {args.out}")
@@ -383,6 +419,22 @@ def read_layers(tasks_path):
     return layers
 
 
+def evaluated_layers(contract_path):
+    """Layers whose `## :<layer>` section in sprint-contract.md has an `Evaluated at:` line."""
+    done, cur = set(), None
+    if not os.path.isfile(contract_path):
+        return done
+    for line in read(contract_path).splitlines():
+        lm = LAYER_RE.match(line)
+        if lm:
+            cur = lm.group(1)
+        elif line.startswith("## "):
+            cur = None
+        elif cur is not None and re.match(r"^\s*Evaluated at:", line):
+            done.add(cur)
+    return done
+
+
 def find_tasks(key):
     for base in (os.path.join("openspec", "changes", key), os.path.join("openspec", "changes", "archive", key)):
         p = os.path.join(base, "tasks.md")
@@ -476,14 +528,20 @@ def cmd_check(args):
         if tasks is None:
             problems.append(f"{key}: pending change not found: {key}")
             continue
-        later = set().union(*(ids for _, ids in read_layers(tasks)[1:]))
+        later_layers = read_layers(tasks)[1:]
+        later = set().union(*(ids for _, ids in later_layers))
+        evaluated = evaluated_layers(os.path.join(os.path.dirname(tasks), "sprint-contract.md"))
         for sid in sorted(set(pending_cfg[key])):
             if sid not in spec_ids:
                 problems.append(f"{sid}: pending scenario not in spec")
             elif sid not in later:
                 problems.append(f"{sid}: pending scenario not assigned to a later layer of {key}")
             else:
-                pending_set.add(sid)
+                layer = next(name for name, ids in later_layers if sid in ids)
+                if layer in evaluated:
+                    problems.append(f"{sid}: pending scenario's layer :{layer} of {key} already evaluated")
+                else:
+                    pending_set.add(sid)
     for sid in sorted(spec_ids):
         if sid not in scen_with_token and sid not in pending_set:
             problems.append(f"{sid}: no test token in sources")
@@ -505,9 +563,12 @@ def cmd_check(args):
             if tc.find("skipped") is not None:
                 bad.add("skipped")
             for name in ("status", "result"):
-                val = (tc.get(name) or "").strip()
+                raw = tc.get(name)
+                if raw is None:
+                    continue
+                val = raw.strip()
                 low = val.lower()
-                if not low or low in PASS_ATTR:
+                if low in PASS_ATTR:
                     continue
                 if low in NOT_RUN:
                     bad.add("skipped")
