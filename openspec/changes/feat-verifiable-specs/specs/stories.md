@@ -17,7 +17,7 @@ When a change archives, I want its deltas merged into the living spec in the sam
 - [ ] The archive action runs the bundled script's `merge`, which applies each delta to `openspec/specs/<capability>/spec.md` (creating it when absent), then moves the folder, in the one archive commit.
 - [ ] MODIFIED replaces the whole requirement block, REMOVED deletes it, RENAMED changes its heading and keeps its scenario IDs.
 - [ ] A delta that names a requirement the living spec lacks (MODIFIED, REMOVED, RENAMED), or leaves a duplicate requirement name or scenario ID after any delta (ADDED, MODIFIED or RENAMED), stops the archive and is reported; nothing is written.
-- [ ] When the `openspec` CLI is installed, `openspec validate --all --strict --no-interactive` passes after the merge; when it is not, the run says validation was skipped.
+- [ ] When the `openspec` CLI is installed, `openspec validate --specs --strict --no-interactive` passes after the merge (not `--all`, which rejects any active legacy `stories.md` folder); when it is not, the run says validation was skipped.
 - [ ] The archive path stays `openspec/changes/archive/<feat-name>/` (not the CLI's dated folder), so pickup and Phase 6 still find the change.
 
 ## Story 3
