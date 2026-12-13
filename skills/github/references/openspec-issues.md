@@ -10,7 +10,7 @@ The workflow `dev` runs in Phase 1 of its `../dev/references/lifecycle.md` when 
 
 This is the catalog’s legacy custom layout, not an OpenSpec CLI compatibility claim. No format migration or implicit spec synchronization is performed.
 
-**Input:** legacy custom change folder path (e.g., `openspec/changes/feat-onboarding/`). Reads three files from the folder: `proposal.md` (epic title), `specs/stories.md` (stories and acceptance criteria), `tasks.md` (layer list).
+**Input:** legacy custom change folder path (e.g., `openspec/changes/feat-onboarding/`). Reads from the folder `proposal.md` (epic title; its Rationale holds the job stories), the spec requirements and scenarios in `specs/<capability>/spec.md` (the scenario IDs and WHEN/THEN text), or a legacy folder's `specs/stories.md` (stories and acceptance criteria), which is accepted as is, and `tasks.md` (layer list).
 
 **Output:** One parent epic issue + one sub-issue per layer present in `tasks.md`. Only layers with tasks are created — no empty placeholder tickets.
 
@@ -18,7 +18,7 @@ This is the catalog’s legacy custom layout, not an OpenSpec CLI compatibility 
 
 **Conversation flow:**
 1. Check for `issues.md` in the change folder — if present, output existing numbers and stop
-2. Read `proposal.md`, `specs/stories.md`, and `tasks.md` from the change folder
+2. Read `proposal.md`, the specs (`specs/<capability>/spec.md`, or a legacy `specs/stories.md`), and `tasks.md` from the change folder
 3. Infer which layers are needed from `tasks.md`. Confirm with the user only when a task's layer is ambiguous; a `tasks.md` whose headings name the layers needs no confirmation
 4. Create parent epic issue, then sub-issues referencing it
 5. Write `issues.md` anchor file immediately
@@ -26,7 +26,7 @@ This is the catalog’s legacy custom layout, not an OpenSpec CLI compatibility 
 
 **Parent epic issue:**
 - Title: feature name from `proposal.md`
-- Body: job stories from `specs/stories.md` as context
+- Body: the job stories from `proposal.md`'s Rationale, or from a legacy `specs/stories.md`, as context; when neither has any, the requirement names from the specs
 - Labels: `epic` + type label (`feat` / `fix` / `chore`)
 
 **Sub-issue body format:**
@@ -37,7 +37,7 @@ Part of: #<parent-issue-number>
 - When [situation], I want to [motivation], so I can [outcome]
 
 ## Acceptance criteria
-- [ ] [from specs/stories.md acceptance criteria relevant to this layer]
+- [ ] [one per scenario relevant to this layer: `<capability>/<slug>` and its THEN; from a legacy `specs/stories.md`, its acceptance criteria]
 ```
 
 **Sub-issue labels:** `layer:<layer>` (the `tasks.md` heading without its colon) + type label

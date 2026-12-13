@@ -14,17 +14,17 @@ The workflow `dev` runs in Phase 1 of its `../dev/references/lifecycle.md` when 
 
 ## Principles
 
-**Input:** OpenSpec change folder path (e.g., `openspec/changes/feat-onboarding/`). Reads three files: `proposal.md` (parent issue title), `specs/stories.md` (stories and acceptance criteria), `tasks.md` (layer list).
+**Input:** OpenSpec change folder path (e.g., `openspec/changes/feat-onboarding/`). Reads `proposal.md` (parent issue title; its Rationale holds the job stories), the spec requirements and scenarios in `specs/<capability>/spec.md` (the scenario IDs and WHEN/THEN text), or a legacy folder's `specs/stories.md` (stories and acceptance criteria), which is accepted as is, and `tasks.md` (layer list).
 
 **Output:** One parent issue + one sub-issue per layer present in `tasks.md`. Only layers with tasks are created — no empty placeholder tickets.
 
-**Single layer:** when `tasks.md` has only one layer, create **one** issue, no parent: the layer label plus the type label, the stories and acceptance criteria in its body, and `issues.md` holds just that layer's line. A parent with a single child is bookkeeping with no information in it.
+**Single layer:** when `tasks.md` has only one layer, create **one** issue, no parent: the layer label plus the type label, the stories or scenarios in its body, and `issues.md` holds just that layer's line. A parent with a single child is bookkeeping with no information in it.
 
 **Tools:** the Linear MCP `save_issue` for issues, `list_issue_labels` and `save_issue_label` for labels.
 
 **Conversation flow:**
 1. Check for `issues.md` in the change folder — if present, output existing identifiers and stop
-2. Read `proposal.md`, `specs/stories.md`, and `tasks.md`
+2. Read `proposal.md`, the specs (`specs/<capability>/spec.md`, or a legacy `specs/stories.md`), and `tasks.md`
 3. Resolve any team/project explicitly requested by the caller first, otherwise use the project's `AGENTS.md`. If still ambiguous, ask the user once. Record the answer in `AGENTS.md` only when that local edit is authorized; without that authority, use the confirmed identifiers for this operation without editing instructions.
 4. Check existing labels with `list_issue_labels` for the team; create missing ones with `save_issue_label` (team-scoped, `teamId` = the team UUID)
 5. Create parent issue, then sub-issues referencing it via `parentId`
@@ -33,7 +33,7 @@ The workflow `dev` runs in Phase 1 of its `../dev/references/lifecycle.md` when 
 
 **Parent issue fields:**
 - `title`: feature name from `proposal.md`
-- `description`: job stories from `specs/stories.md`
+- `description`: the job stories from `proposal.md`'s Rationale, or from a legacy `specs/stories.md`; when neither has any, the requirement names from the specs
 - `team`: confirmed team name
 - `project`: confirmed project name
 - `labels`: type label (`feat` / `fix` / `chore`)
@@ -47,7 +47,7 @@ Part of: <parent-identifier>
 - When [situation], I want to [motivation], so I can [outcome]
 
 ## Acceptance criteria
-- [ ] [from specs/stories.md acceptance criteria relevant to this layer]
+- [ ] [one per scenario relevant to this layer: `<capability>/<slug>` and its THEN; from a legacy `specs/stories.md`, its acceptance criteria]
 ```
 
 **Sub-issue fields:**

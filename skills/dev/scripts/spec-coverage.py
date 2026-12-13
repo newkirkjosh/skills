@@ -1,0 +1,405 @@
+#!/usr/bin/env python3
+"""Merge OpenSpec deltas into a living spec and prove each scenario has passing tests.
+
+Subcommands (run as `python3 -I spec-coverage.py <subcommand>`):
+  effective --living DIR --change DIR [--out DIR]
+  merge     --living DIR --change DIR
+  check     --spec DIR [--config FILE] [--sources GLOB...] [--reports FILE...] [--not-before EPOCH]
+
+Spec directories hold `<capability>/spec.md`; a change folder holds
+`specs/<capability>/spec.md` deltas. A change folder whose `specs/` holds only a
+`stories.md` has no capability deltas: effective and merge do nothing for it.
+Standard library only (needs Python 3.11 for tomllib).
+"""
+import argparse
+import glob
+import os
+import re
+import sys
+import tomllib
+import xml.etree.ElementTree as ET
+
+ID_RE = re.compile(r"^[a-z0-9-]+/[a-z0-9-]+$")
+CAP_RE = re.compile(r"^[a-z0-9-]+$")
+# A token is <capability>/<slug>#<key>; the characters on both sides must not be
+# ASCII letters, digits, _, -, / or #, so lookalikes never match as a whole.
+# The key may not end in a hyphen, so `a/b#kk-` is not a token for `a/b#k`.
+TOKEN_RE = re.compile(
+    r"(?<![A-Za-z0-9_\-/#])([a-z0-9-]+/[a-z0-9-]+)#([a-z0-9-]*[a-z0-9])(?![A-Za-z0-9_\-/#])"
+)
+REQ_RE = re.compile(r"^###\s+Requirement:\s*(.+?)\s*$")
+SECTION_RE = re.compile(r"^##\s+(ADDED|MODIFIED|REMOVED|RENAMED)\s+Requirements\s*$")
+SCEN_RE = re.compile(r"^####\s+Scenario:\s*(.*?)\s*$")
+FROM_RE = re.compile(r"^\s*-\s*FROM:\s*`?###\s*Requirement:\s*(.+?)\s*`?\s*$")
+TO_RE = re.compile(r"^\s*-\s*TO:\s*`?###\s*Requirement:\s*(.+?)\s*`?\s*$")
+ID_LINE_RE = re.compile(r"^\s*ID:\s*(\S+)\s*$")
+
+
+class Refusal(Exception):
+    def __init__(self, problems):
+        super().__init__("; ".join(problems))
+        self.problems = problems
+
+
+def read(path):
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return f.read()
+
+
+def split_blocks(lines):
+    """(preamble lines, [(name, block lines)], tail lines) for a spec body."""
+    pre, blocks, tail = [], [], []
+    cur = None
+    for line in lines:
+        m = REQ_RE.match(line)
+        if m:
+            cur = (m.group(1), [line])
+            blocks.append(cur)
+        elif line.startswith("## ") and cur is not None:
+            cur = None
+            tail.append(line)
+        elif tail:
+            tail.append(line)
+        elif cur is not None:
+            cur[1].append(line)
+        else:
+            pre.append(line)
+    return pre, blocks, tail
+
+
+def scenarios(block_lines):
+    """[(id or None, title)] for the scenario headings in a block."""
+    out = []
+    for i, line in enumerate(block_lines):
+        m = SCEN_RE.match(line)
+        if not m:
+            continue
+        title = m.group(1)
+        pm = re.match(r"^\[([^\]]*)\]\s*(.*)$", title)
+        sid = None
+        if pm:
+            sid, title = pm.group(1).strip(), pm.group(2)
+        else:
+            for nxt in block_lines[i + 1:]:
+                if not nxt.strip():
+                    continue
+                im = ID_LINE_RE.match(nxt)
+                if im:
+                    sid = im.group(1)
+                break
+        out.append((sid, title))
+    return out
+
+
+def parse_delta(text):
+    ops = {"ADDED": [], "MODIFIED": [], "REMOVED": [], "RENAMED": []}
+    section, cur, pending_from = None, None, None
+    for line in text.splitlines():
+        sm = SECTION_RE.match(line)
+        if sm:
+            section, cur, pending_from = sm.group(1), None, None
+            continue
+        if line.startswith("## "):
+            section, cur = None, None
+            continue
+        if section == "RENAMED":
+            fm, tm = FROM_RE.match(line), TO_RE.match(line)
+            if fm:
+                pending_from = fm.group(1)
+            elif tm and pending_from is not None:
+                ops["RENAMED"].append((pending_from, tm.group(1)))
+                pending_from = None
+            continue
+        if section is None:
+            continue
+        rm = REQ_RE.match(line)
+        if rm:
+            cur = (rm.group(1), [line])
+            ops[section].append(cur)
+        elif cur is not None:
+            cur[1].append(line)
+    return ops
+
+
+def list_caps(root):
+    caps = {}
+    if os.path.isdir(root):
+        for name in sorted(os.listdir(root)):
+            p = os.path.join(root, name, "spec.md")
+            if os.path.isfile(p):
+                caps[name] = p
+    return caps
+
+
+def new_preamble(cap):
+    return [f"# {cap} Specification", "", "## Purpose", "TBD", "", "## Requirements", ""]
+
+
+def render(pre, blocks, tail):
+    parts = ["\n".join(pre).rstrip() + "\n\n"]
+    for _, lines in blocks:
+        parts.append("\n".join(lines).rstrip() + "\n\n")
+    text = "".join(parts)
+    if tail:
+        text += "\n".join(tail).rstrip() + "\n"
+    return text.rstrip() + "\n"
+
+
+def apply_cap(cap, living_text, ops):
+    problems = []
+    if living_text is None:
+        pre, blocks, tail = new_preamble(cap), [], []
+    else:
+        pre, blocks, tail = split_blocks(living_text.splitlines())
+    blocks = [(n, list(ls)) for n, ls in blocks]
+
+    def find(name):
+        for i, (n, _) in enumerate(blocks):
+            if n == name:
+                return i
+        return None
+
+    for old, new in ops["RENAMED"]:
+        i = find(old)
+        if i is None:
+            problems.append(f"{cap}: RENAMED requirement not found: {old}")
+            continue
+        ls = blocks[i][1]
+        ls[0] = f"### Requirement: {new}"
+        blocks[i] = (new, ls)
+    for name, _ in ops["REMOVED"]:
+        i = find(name)
+        if i is None:
+            problems.append(f"{cap}: REMOVED requirement not found: {name}")
+        else:
+            del blocks[i]
+    for name, ls in ops["MODIFIED"]:
+        i = find(name)
+        if i is None:
+            problems.append(f"{cap}: MODIFIED requirement not found: {name}")
+        else:
+            blocks[i] = (name, list(ls))
+    for name, ls in ops["ADDED"]:
+        blocks.append((name, list(ls)))
+
+    seen = set()
+    for name, _ in blocks:
+        if name in seen:
+            problems.append(f"{cap}: duplicate requirement name: {name}")
+        seen.add(name)
+    ids = {}
+    for name, ls in blocks:
+        for sid, title in scenarios(ls):
+            if sid is None or not ID_RE.match(sid):
+                problems.append(f"{cap}: scenario without a valid ID in requirement {name}: {title or sid}")
+                continue
+            if sid in ids:
+                problems.append(f"{sid}: duplicate scenario ID in {cap}")
+            ids[sid] = name
+            if sid.split("/")[0] != cap:
+                problems.append(f"{sid}: scenario ID prefix does not match capability {cap}")
+    return render(pre, blocks, tail), problems
+
+
+def build_effective(living_dir, change):
+    """{capability: text} for the whole effective tree, or raise Refusal."""
+    caps = {c: read(p) for c, p in list_caps(living_dir).items()}
+    deltas = list_caps(os.path.join(change, "specs"))
+    problems = []
+    for cap, path in deltas.items():
+        if not CAP_RE.match(cap):
+            problems.append(f"{cap}: capability name must match [a-z0-9-]+")
+            continue
+        text, probs = apply_cap(cap, caps.get(cap), parse_delta(read(path)))
+        problems.extend(probs)
+        caps[cap] = text
+    if problems:
+        raise Refusal(problems)
+    return caps, sorted(deltas)
+
+
+def write_tree(root, caps):
+    for cap, text in caps.items():
+        d = os.path.join(root, cap)
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "spec.md"), "w", encoding="utf-8") as f:
+            f.write(text)
+
+
+def cmd_effective(args):
+    try:
+        caps, _ = build_effective(args.living, args.change)
+    except Refusal as r:
+        print("refused: nothing written", file=sys.stderr)
+        for p in r.problems:
+            print(p)
+        return 1
+    if args.out:
+        write_tree(args.out, caps)
+        print(f"wrote {len(caps)} capabilities to {args.out}")
+    else:
+        for cap in sorted(caps):
+            print(f"=== {cap}/spec.md ===")
+            print(caps[cap], end="")
+    return 0
+
+
+def cmd_merge(args):
+    try:
+        caps, touched = build_effective(args.living, args.change)
+    except Refusal as r:
+        print("refused: nothing written", file=sys.stderr)
+        for p in r.problems:
+            print(p)
+        return 1
+    if not touched:
+        print("no capability deltas in the change; living spec unchanged")
+        return 0
+    write_tree(args.living, {c: caps[c] for c in touched})
+    print("merged: " + ", ".join(touched))
+    return 0
+
+
+def expand(patterns):
+    files = []
+    for pat in patterns:
+        for p in sorted(glob.glob(pat, recursive=True)):
+            if os.path.isfile(p) and p not in files:
+                files.append(p)
+    return files
+
+
+def cmd_check(args):
+    cfg = {}
+    if args.config:
+        if not os.path.isfile(args.config):
+            print(f"no evidence: config file missing: {args.config}")
+            return 2
+        try:
+            with open(args.config, "rb") as f:
+                cfg = tomllib.load(f)
+        except (OSError, tomllib.TOMLDecodeError) as e:
+            print(f"no evidence: config file unreadable: {args.config}: {e}")
+            return 2
+    source_globs = args.sources if args.sources else cfg.get("sources", [])
+    reports = args.reports if args.reports else cfg.get("reports", [])
+    if isinstance(source_globs, str):
+        source_globs = [source_globs]
+    if isinstance(reports, str):
+        reports = [reports]
+    if not reports:
+        print("no evidence: no reports declared (config key `reports` or --reports)")
+        return 2
+    if not source_globs:
+        print("no evidence: no test sources declared (config key `sources` or --sources)")
+        return 2
+
+    problems = []
+
+    # Reports first: with none fresh there is no evidence at all.
+    fresh, bad_paths = [], []
+    for r in reports:
+        if not os.path.isfile(r):
+            bad_paths.append(f"{r}: report missing")
+        elif args.not_before is not None and os.path.getmtime(r) < args.not_before:
+            bad_paths.append(f"{r}: report older than this run (stale)")
+        else:
+            fresh.append(r)
+    if not fresh:
+        for b in bad_paths:
+            print(b)
+        print("no evidence: none of the listed reports exists fresh")
+        return 2
+    problems.extend(bad_paths)
+
+    # Spec scenarios.
+    spec_ids = {}
+    for cap, path in list_caps(args.spec).items():
+        _, blocks, _ = split_blocks(read(path).splitlines())
+        for name, ls in blocks:
+            for sid, title in scenarios(ls):
+                if sid is None or not ID_RE.match(sid):
+                    problems.append(f"{cap}: scenario without a valid ID in requirement {name}: {title or sid}")
+                elif sid in spec_ids:
+                    problems.append(f"{sid}: duplicate scenario ID in the spec")
+                else:
+                    spec_ids[sid] = name
+
+    # Source tokens.
+    src_count = {}
+    for path in expand(source_globs):
+        for m in TOKEN_RE.finditer(read(path)):
+            tok = f"{m.group(1)}#{m.group(2)}"
+            src_count[tok] = src_count.get(tok, 0) + 1
+    for tok, n in sorted(src_count.items()):
+        if n > 1:
+            problems.append(f"{tok}: token appears {n} times in test sources (each token names one test)")
+    scen_with_token = set()
+    for tok in sorted(src_count):
+        sid = tok.split("#")[0]
+        if sid in spec_ids:
+            scen_with_token.add(sid)
+        else:
+            problems.append(f"{tok}: token names unknown scenario {sid}")
+    for sid in sorted(spec_ids):
+        if sid not in scen_with_token:
+            problems.append(f"{sid}: no test token in sources")
+
+    # Report results per token: list of "pass" / "skipped" / "failed" / "errored".
+    results = {}
+    for r in fresh:
+        try:
+            root = ET.parse(r).getroot()
+        except (ET.ParseError, OSError) as e:
+            problems.append(f"{r}: report unreadable: {e}")
+            continue
+        for tc in root.iter("testcase"):
+            status = "pass"
+            if tc.find("error") is not None:
+                status = "errored"
+            elif tc.find("failure") is not None:
+                status = "failed"
+            elif tc.find("skipped") is not None:
+                status = "skipped"
+            for m in TOKEN_RE.finditer(tc.get("name", "")):
+                results.setdefault(f"{m.group(1)}#{m.group(2)}", []).append(status)
+    for tok in sorted(src_count):
+        if tok.split("#")[0] not in spec_ids:
+            continue
+        got = results.get(tok)
+        if not got:
+            problems.append(f"{tok}: no matching testcase in the reports")
+        else:
+            badk = sorted({s for s in got if s != "pass"})
+            if badk:
+                problems.append(f"{tok}: matching testcase {'/'.join(badk)}")
+
+    if problems:
+        for p in problems:
+            print(p)
+        return 1
+    print(f"ok: {len(spec_ids)} scenarios, {len(src_count)} tests, all passing")
+    return 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="spec-coverage.py")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    for name in ("effective", "merge"):
+        p = sub.add_parser(name)
+        p.add_argument("--living", required=True)
+        p.add_argument("--change", required=True)
+        if name == "effective":
+            p.add_argument("--out")
+    p = sub.add_parser("check")
+    p.add_argument("--spec", required=True)
+    p.add_argument("--config")
+    p.add_argument("--sources", nargs="+")
+    p.add_argument("--reports", nargs="+")
+    p.add_argument("--not-before", type=float, dest="not_before")
+    args = ap.parse_args(argv)
+    return {"effective": cmd_effective, "merge": cmd_merge, "check": cmd_check}[args.cmd](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
