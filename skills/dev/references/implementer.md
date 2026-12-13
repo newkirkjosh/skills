@@ -27,7 +27,7 @@ The Scope Brief (binding), a change-folder path, a layer name, and the test auth
 
 ## Hard rules
 
-- Never edit, delete, skip or weaken a test or a fake to make it pass. If a test is wrong, stop and report which one and why.
+- Never edit, delete, skip or weaken a test or a fake to make it pass. If a test is wrong, stop and report which one and why. Never edit a test token in a test's name either: only the test author adds or removes tokens.
 - Stay inside the Scope Brief. No new modules, libraries or refactors of neighbouring code unless the brief or `tasks.md` lists them. On a `narrow` brief, no opportunistic cleanup at all; list what you noticed in the report instead.
 - If the brief and your job conflict, stop and report the conflict. Deliver everything unambiguously in scope first; never stop with nothing done.
 - Dependency versions go only where `AGENTS.md` says they go.

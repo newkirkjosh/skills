@@ -18,7 +18,11 @@ import fnmatch
 import os
 import re
 import sys
-import tomllib
+try:
+    import tomllib
+except ImportError:
+    print("python 3.11 or newer required (tomllib is missing)")
+    sys.exit(2)
 import xml.etree.ElementTree as ET
 
 ID_RE = re.compile(r"^[a-z0-9-]+/[a-z0-9-]+$")
@@ -426,7 +430,8 @@ def link_message(p):
 def expand(patterns):
     """(files, problems): source files matched by `patterns`, walked with scandir without following
     symlinks. A symlink met anywhere (literal prefix, matched entry, or any entry below a `**`) is a
-    problem naming the link itself; nothing beneath it is listed or read."""
+    problem naming the link itself; nothing beneath it is listed or read. A directory that cannot be
+    listed (permission denied, I/O error) is a problem naming it, so it never reads as no match."""
     files, problems = [], []
 
     def refuse(p):
@@ -439,7 +444,12 @@ def expand(patterns):
             return
         try:
             entries = sorted(os.scandir(d or "."), key=lambda e: e.name)
-        except OSError:
+        except (FileNotFoundError, NotADirectoryError):
+            return
+        except OSError as e:
+            msg = f"{d or '.'}: cannot scan source directory ({e.strerror or type(e).__name__})"
+            if msg not in problems:
+                problems.append(msg)
             return
         comp, rest = comps[0], comps[1:]
         if comp == "**":
