@@ -983,10 +983,12 @@ def cmd_check(args):
                 else:
                     bad.add(f"not passing ({name}={val})")
             status = sorted(bad) if bad else ["pass"]
-            for m in NEAR_TOKEN_RE.finditer(tc.get("name", "")):
-                problems.append(f"{m.group(1)}: malformed test token in a report testcase (a key may not end in a hyphen)")
-            for m in TOKEN_RE.finditer(tc.get("name", "")):
-                results.setdefault(f"{m.group(1)}#{m.group(2)}", []).extend(status)
+            names = [v for a, v in tc.attrib.items() if local(a) == "name"]
+            for nm in names:
+                for m in NEAR_TOKEN_RE.finditer(nm):
+                    problems.append(f"{m.group(1)}: malformed test token in a report testcase (a key may not end in a hyphen)")
+                for m in TOKEN_RE.finditer(nm):
+                    results.setdefault(f"{m.group(1)}#{m.group(2)}", []).extend(status)
     # Report-only tokens are validated too, but never credit a scenario.
     for tok in sorted(results):
         if tok in src_count:
