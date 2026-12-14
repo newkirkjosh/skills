@@ -18,6 +18,7 @@ import fnmatch
 import os
 import re
 import sys
+import tempfile
 try:
     import tomllib
 except ImportError:
@@ -266,6 +267,8 @@ def apply_cap(cap, living_text, ops):
             ids[sid] = name
             if sid.split("/")[0] != cap:
                 problems.append(f"{sid}: scenario ID prefix does not match capability {cap}")
+    if not blocks:
+        return "", problems  # the delta emptied the capability: callers delete it
     return render(pre, blocks, tail), problems
 
 
@@ -340,7 +343,7 @@ def build_effective(living_dir, changes):
             if not CAP_RE.match(cap):
                 problems.append(f"{cap}: capability name must match [a-z0-9-]+")
                 continue
-            text, probs = apply_cap(cap, caps.get(cap), parse_delta(read(path)))
+            text, probs = apply_cap(cap, caps.get(cap) or None, parse_delta(read(path)))
             problems.extend(f"{change}: {p}" for p in probs)
             if text is None:
                 continue
@@ -351,17 +354,64 @@ def build_effective(living_dir, changes):
     return caps, sorted(touched)
 
 
+def hardlink_problems(root, caps):
+    """Messages for each spec.md to be written whose link count is above 1 (writing it would
+    change the other names for the same file)."""
+    out = []
+    for cap, text in caps.items():
+        p = os.path.join(root, cap, "spec.md")
+        if text and os.path.isfile(p) and not os.path.islink(p) and os.stat(p).st_nlink > 1:
+            out.append(f"{p}: spec.md has more than one hard link; refusing to write it")
+    return out
+
+
+def atomic_write(path, text):
+    """Write `text` to a new file beside `path` and rename it over `path`, never truncating in place."""
+    d = os.path.dirname(path)
+    if os.path.exists(path):
+        mode = os.stat(path).st_mode & 0o777
+    else:
+        um = os.umask(0)
+        os.umask(um)
+        mode = 0o666 & ~um
+    fd, tmp = tempfile.mkstemp(dir=d, prefix=".spec-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.chmod(tmp, mode)
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.lexists(tmp):
+            os.remove(tmp)
+        raise
+
+
 def write_tree(root, caps):
     for cap, text in caps.items():
         d = os.path.join(root, cap)
         os.makedirs(d, exist_ok=True)
-        with open(os.path.join(d, "spec.md"), "w", encoding="utf-8") as f:
-            f.write(text)
+        atomic_write(os.path.join(d, "spec.md"), text)
+
+
+def remove_caps(root, names):
+    """Delete each named capability's spec.md (and its directory when then empty); the names removed."""
+    gone = []
+    for cap in names:
+        p = os.path.join(root, cap, "spec.md")
+        if os.path.lexists(p):
+            os.remove(p)
+            gone.append(cap)
+            try:
+                os.rmdir(os.path.join(root, cap))
+            except OSError:
+                pass
+    return gone
 
 
 def cmd_effective(args):
     try:
         caps, _ = build_effective(args.living, args.change or [])
+        caps = {c: t for c, t in caps.items() if t}
     except Refusal as r:
         print("refused: nothing written", file=sys.stderr)
         for p in r.problems:
@@ -379,6 +429,7 @@ def cmd_effective(args):
             d = os.path.join(args.out, cap)
             if os.path.islink(d) or os.path.islink(os.path.join(d, "spec.md")):
                 bad.append(f"{d}: would be written through a symlink; refusing")
+        bad.extend(hardlink_problems(args.out, caps))
         if bad:
             print("refused: nothing written", file=sys.stderr)
             for p in bad:
@@ -405,8 +456,19 @@ def cmd_merge(args):
     if not touched:
         print("no capability deltas in the change; living spec unchanged")
         return 0
-    write_tree(args.living, {c: caps[c] for c in touched})
-    print("merged: " + ", ".join(touched))
+    writes = {c: caps[c] for c in touched if caps[c]}
+    bad = hardlink_problems(args.living, writes)
+    if bad:
+        print("refused: nothing written", file=sys.stderr)
+        for p in bad:
+            print(p)
+        return 1
+    write_tree(args.living, writes)
+    gone = remove_caps(args.living, [c for c in touched if not caps[c]])
+    if writes:
+        print("merged: " + ", ".join(writes))
+    for cap in gone:
+        print(f"removed: {cap}")
     return 0
 
 
@@ -423,11 +485,11 @@ def link_component(path):
     return None
 
 
-def link_message(p):
-    return f"{p}: test source is a symlink or lies under one; refusing to read or traverse it"
+def link_message(p, what="test source"):
+    return f"{p}: {what} is a symlink or lies under one; refusing to read or traverse it"
 
 
-def expand(patterns):
+def expand(patterns, what="test source"):
     """(files, problems): source files matched by `patterns`, walked with scandir without following
     symlinks. A symlink met anywhere (literal prefix, matched entry, or any entry below a `**`) is a
     problem naming the link itself; nothing beneath it is listed or read. A directory that cannot be
@@ -435,7 +497,7 @@ def expand(patterns):
     files, problems = [], []
 
     def refuse(p):
-        msg = link_message(p)
+        msg = link_message(p, what)
         if msg not in problems:
             problems.append(msg)
 
@@ -567,6 +629,26 @@ def validate_paths(entries, reports, forbid_dir=False):
     return None
 
 
+def resolve_reports(reports):
+    """(targets, empty patterns, problems): plain entries stay as written, a glob entry is replaced by
+    the files it matches (walked without following symlinks, each held to the report path rules)."""
+    targets, empty, problems = [], [], []
+    for r in reports:
+        if not GLOB_CHARS.search(r):
+            matched = [r]
+        else:
+            matched, probs = expand([r], "report path")
+            problems.extend(m for m in probs if m not in problems)
+            for m in matched:
+                msg = report_path_problem(m)
+                if msg:
+                    problems.append(msg)
+            if not matched and not probs:
+                empty.append(r)
+        targets.extend(m for m in matched if m not in targets)
+    return targets, empty, problems
+
+
 def cmd_clean(args):
     cfg, err = load_config(args.config)
     if err:
@@ -579,11 +661,18 @@ def cmd_clean(args):
     err = validate_paths(reports, reports, forbid_dir=True)
     if not err:
         for r in reports:
+            if GLOB_CHARS.search(r):
+                continue
             err = path_problem(os.path.dirname(r), "report parent directory")
             if err:
                 break
     if err:
         print(f"refused: nothing deleted: {err}")
+        return 2
+    reports, _, rprobs = resolve_reports(reports)
+    if rprobs:
+        for m in rprobs:
+            print(f"refused: nothing deleted: {m}")
         return 2
     for r in reports:
         if os.path.lexists(r):
@@ -732,6 +821,11 @@ def cmd_check(args):
         for m in link_problems:
             print(f"no evidence: {m}")
         return 2
+    reports, empty_patterns, rprobs = resolve_reports(reports)
+    if rprobs:
+        for m in rprobs:
+            print(f"no evidence: {m}")
+        return 2
     real_reports = {os.path.realpath(r) for r in reports}
     overlap = [f for f in files if os.path.realpath(f) in real_reports]
     if overlap:
@@ -742,7 +836,8 @@ def cmd_check(args):
     problems = []
 
     # Reports first: with none fresh there is no evidence at all.
-    fresh, bad_paths, roots = [], [], {}
+    fresh, roots = [], {}
+    bad_paths = [f"{e}: report pattern matched no files" for e in empty_patterns]
     for r in reports:
         if not os.path.isfile(r):
             bad_paths.append(f"{r}: report missing")
