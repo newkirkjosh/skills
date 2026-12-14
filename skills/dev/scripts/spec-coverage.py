@@ -64,24 +64,29 @@ def read(path):
 
 
 def split_blocks(lines):
-    """(preamble lines, [(name, block lines)], tail lines) for a spec body."""
-    pre, blocks, tail = [], [], []
+    """(preamble lines, [(name, block lines, lead lines)], tail lines) for a spec body.
+
+    A `## ` heading ends the current requirement; the lines from it up to the next
+    `### Requirement:` are that block's lead (the tail after the last block), so a requirement
+    after an intervening section still owns its own body."""
+    pre, blocks, gap = [], [], []
     cur = None
     for line in lines:
         m = REQ_RE.match(line)
         if m:
-            cur = (m.group(1), [line])
+            cur = (m.group(1), [line], gap)
             blocks.append(cur)
+            gap = []
         elif line.startswith("## ") and cur is not None:
             cur = None
-            tail.append(line)
-        elif tail:
-            tail.append(line)
+            gap.append(line)
         elif cur is not None:
             cur[1].append(line)
+        elif blocks:
+            gap.append(line)
         else:
             pre.append(line)
-    return pre, blocks, tail
+    return pre, blocks, gap
 
 
 def scenarios(block_lines):
@@ -188,7 +193,9 @@ def new_preamble(cap, purpose=None):
 
 def render(pre, blocks, tail):
     parts = ["\n".join(pre).rstrip() + "\n\n"]
-    for _, lines in blocks:
+    for _, lines, lead in blocks:
+        if lead:
+            parts.append("\n".join(lead).rstrip() + "\n\n")
         parts.append("\n".join(lines).rstrip() + "\n\n")
     text = "".join(parts)
     if tail:
@@ -202,8 +209,8 @@ def apply_cap(cap, living_text, ops):
         pre, blocks, tail = new_preamble(cap, ops.get("PURPOSE")), [], []
     else:
         pre, blocks, tail = split_blocks(living_text.splitlines())
-    blocks = [(n, list(ls)) for n, ls in blocks]
-    original = {n for n, _ in blocks}
+    blocks = [(n, list(ls), list(ld)) for n, ls, ld in blocks]
+    original = {b[0] for b in blocks}
     targets = [n for n, _ in ops["MODIFIED"]] + [n for n, _ in ops["REMOVED"]] + [o for o, _ in ops["RENAMED"]]
     repeated = sorted({n for n in targets if targets.count(n) > 1})
     if repeated:
@@ -230,8 +237,8 @@ def apply_cap(cap, living_text, ops):
         return None, sorted(set(problems), key=problems.index)
 
     def find(name):
-        for i, (n, _) in enumerate(blocks):
-            if n == name:
+        for i, b in enumerate(blocks):
+            if b[0] == name:
                 return i
         return None
 
@@ -242,29 +249,35 @@ def apply_cap(cap, living_text, ops):
             continue
         ls = blocks[i][1]
         ls[0] = f"### Requirement: {new}"
-        blocks[i] = (new, ls)
+        blocks[i] = (new, ls, blocks[i][2])
     for name, _ in ops["REMOVED"]:
         i = find(name)
         if i is None:
             problems.append(f"{cap}: REMOVED requirement not found: {name}")
         else:
+            lead = blocks[i][2]
             del blocks[i]
+            if lead:  # the intervening section stays where it was: ahead of the next block, else the tail
+                if i < len(blocks):
+                    blocks[i] = (blocks[i][0], blocks[i][1], lead + blocks[i][2])
+                else:
+                    tail = lead + tail
     for name, ls in ops["MODIFIED"]:
         i = find(name)
         if i is None:
             problems.append(f"{cap}: MODIFIED requirement not found: {name}")
         else:
-            blocks[i] = (name, list(ls))
+            blocks[i] = (name, list(ls), blocks[i][2])
     for name, ls in ops["ADDED"]:
-        blocks.append((name, list(ls)))
+        blocks.append((name, list(ls), []))
 
     seen = set()
-    for name, _ in blocks:
+    for name, _, _ in blocks:
         if name in seen:
             problems.append(f"{cap}: duplicate requirement name: {name}")
         seen.add(name)
     ids = {}
-    for name, ls in blocks:
+    for name, ls, _ in blocks:
         for sid, title in scenarios(ls):
             if sid is None or not ID_RE.match(sid):
                 problems.append(f"{cap}: scenario without a valid ID in requirement {name}: {title or sid}")
@@ -597,6 +610,25 @@ def load_config(path):
         return None, f"config file unreadable: {path}: {e}"
 
 
+def config_problem(cfg, path):
+    """Message naming the first config key whose value has the wrong type, else None."""
+    def strings(v):
+        return isinstance(v, str) or (isinstance(v, list) and all(isinstance(i, str) for i in v))
+    if "test_command" in cfg and not isinstance(cfg["test_command"], str):
+        return f"config `test_command` must be a string: {path}"
+    for key in ("reports", "sources"):
+        if key in cfg and not strings(cfg[key]):
+            return f"config `{key}` must be an array of strings: {path}"
+    pending = cfg.get("pending", {})
+    if not isinstance(pending, dict):
+        return ("config `pending` must be a table of <change> = [scenario IDs], "
+                f"not a flat value: {path}")
+    for key, ids in pending.items():
+        if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
+            return f"config pending.{key} must be an array of scenario IDs: {path}"
+    return None
+
+
 def as_list(v):
     return [v] if isinstance(v, str) else v
 
@@ -662,6 +694,7 @@ def resolve_reports(reports):
 
 def cmd_clean(args):
     cfg, err = load_config(args.config)
+    err = err or config_problem(cfg, args.config)
     if err:
         print(f"refused: {err}")
         return 2
@@ -798,20 +831,13 @@ def cmd_check(args):
                 print(f"no evidence: {m}")
             return 2
     cfg, err = load_config(args.config)
+    err = err or config_problem(cfg, args.config)
     if err:
         print(f"no evidence: {err}")
         return 2
     source_globs = as_list(args.sources if args.sources else cfg.get("sources", []))
     reports = as_list(args.reports if args.reports else cfg.get("reports", []))
     pending_cfg = cfg.get("pending", {})
-    if not isinstance(pending_cfg, dict):
-        print("no evidence: config `pending` must be a table of <change> = [scenario IDs], "
-              f"not a flat value: {args.config}")
-        return 2
-    for key, ids in pending_cfg.items():
-        if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
-            print(f"no evidence: config pending.{key} must be an array of scenario IDs: {args.config}")
-            return 2
     for key in pending_cfg:
         if not re.match(r"^[a-z0-9][a-z0-9-]*$", key):
             print(f"no evidence: malformed pending key (a change name, [a-z0-9-]): {key}")
@@ -876,7 +902,7 @@ def cmd_check(args):
     n_scen = 0
     for cap, path in list_caps(args.spec).items():
         _, blocks, _ = split_blocks(read(path).splitlines())
-        for name, ls in blocks:
+        for name, ls, _ in blocks:
             for sid, title in scenarios(ls):
                 n_scen += 1
                 if sid is None or not ID_RE.match(sid):
