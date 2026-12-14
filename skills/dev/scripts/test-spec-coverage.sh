@@ -2200,6 +2200,25 @@ check "GG2: a second run into the same --out after the last requirement is remov
 run effective --living living --change change --out eff-g2b
 check "GG2: a fresh --out after the removal has no trace of the removed capability" 'rc_eq 0 && [ -f "$root/eff-g2b/onboarding/spec.md" ] && [ ! -e "$root/eff-g2b/legacy" ]'
 
+# ---- fix pass 14 (II1): testcase names are read by local name ----
+# Contract: every attribute of a testcase whose local name is `name`, namespaced or not (several may
+# coexist), is scanned for tokens and near-tokens exactly as the plain `name` is.
+ii1_fixture() { # raw testcase XML: one scenario a/b with token a/b#k in the source
+  new_root; mkdir -p "$root/spec/a"
+  printf '# a Specification\n\n## Requirements\n\n### Requirement: Thing\nThe system SHALL do it.\n\n#### Scenario: [a/b] The thing\n- **WHEN** x\n- **THEN** y\n' > "$root/spec/a/spec.md"
+  src "$root/tests/a.txt" 'a/b#k'
+  printf '<?xml version="1.0"?>\n<testsuites><testsuite name="s">\n%s\n</testsuite></testsuites>\n' "$1" > "$root/reports/j.xml"
+  ck
+}
+ii1_fixture '<testcase classname="c" name="a/b#k ok" time="0.1"/><testcase classname="c" xmlns:j="urn:junit" j:name="a/b#k" time="0.1"><failure message="boom">t</failure></testcase>'
+check "II1: a passing name beside a failing namespaced j:name for the same token exits 1" 'rc_eq 1 && has_tok a/b#k'
+ii1_fixture '<testcase classname="c" xmlns:j="urn:junit" j:name="a/b#k" time="0.1"/>'
+check "II1: a lone passing testcase named only by j:name credits the scenario" 'rc_eq 0'
+ii1_fixture '<testcase classname="c" name="a/b#k ok" xmlns:j="urn:junit" j:name="a/b#k-" time="0.1"/>'
+check "II1: a near-token in j:name exits 1 as a malformed test token" 'rc_eq 1 && has "malformed test token" && has "a/b#k-"'
+ii1_fixture '<testcase classname="c" name="a/b#k ok" time="0.1"/><testcase classname="c" xmlns:j="urn:junit" j:name="a/b#k-" time="0.1"><failure message="boom">t</failure></testcase>'
+check "II1: a near-token in j:name on a failing testcase exits 1 as malformed" 'rc_eq 1 && has "malformed test token" && has "a/b#k-"'
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
