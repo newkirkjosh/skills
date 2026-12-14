@@ -2219,6 +2219,101 @@ check "II1: a near-token in j:name exits 1 as a malformed test token" 'rc_eq 1 &
 ii1_fixture '<testcase classname="c" name="a/b#k ok" time="0.1"/><testcase classname="c" xmlns:j="urn:junit" j:name="a/b#k-" time="0.1"><failure message="boom">t</failure></testcase>'
 check "II1: a near-token in j:name on a failing testcase exits 1 as malformed" 'rc_eq 1 && has "malformed test token" && has "a/b#k-"'
 
+# ---- fix pass 16 (KK1): requirement bodies after an intervening section ----
+# Contract: a `### Requirement:` heading after a non-requirement `## ` section starts a new requirement
+# block whose body (scenarios included) belongs to it, in a living spec and in a delta.
+kk1_fixture() {
+  new_root; mkdir -p "$root/living/onboarding" "$root/change/specs/onboarding"
+  cat > "$root/living/onboarding/spec.md" <<'EOF'
+# onboarding Specification
+
+## Purpose
+Onboarding of new people into the product.
+
+## Requirements
+
+### Requirement: Req A
+The system SHALL do A.
+
+#### Scenario: [onboarding/x] Scenario x
+- **WHEN** a
+- **THEN** b
+
+## Other requirements
+
+### Requirement: Req B
+The system SHALL do B.
+
+#### Scenario: [onboarding/y] Scenario y
+- **WHEN** c
+- **THEN** d
+EOF
+}
+kk1_fixture
+delta <<'EOF'
+## REMOVED Requirements
+
+### Requirement: Req B
+**Reason**: retired.
+**Migration**: none.
+EOF
+run effective --living living --change change
+check "KK1: REMOVED of a requirement after an intervening section drops it and its scenario" 'rc_eq 0 && lacks "Req B" && lacks onboarding/y && has "Req A" && has onboarding/x && has "## Other requirements"'
+kk1_fixture
+delta <<'EOF'
+## MODIFIED Requirements
+
+### Requirement: Req B
+The system SHALL do B differently (NEW-B).
+
+#### Scenario: [onboarding/z] Scenario z
+- **WHEN** e
+- **THEN** f
+EOF
+run effective --living living --change change
+check "KK1: MODIFIED of a requirement after an intervening section replaces its whole body" 'rc_eq 0 && has NEW-B && has onboarding/z && lacks onboarding/y && lacks "SHALL do B." && has onboarding/x'
+kk1_fixture
+src "$root/tests/a.txt" onboarding/x#ok; junit "$root/reports/j.xml" "onboarding/x#ok t|pass"
+run check --spec living --sources 'tests/*.txt' --reports reports/j.xml --not-before "$nb"
+check "KK1: check demands a token for a scenario after an intervening section" 'rc_eq 1 && has onboarding/y && has "no test token"'
+kk1_fixture
+mkdir -p "$root/change/specs/billing"
+cat > "$root/change/specs/billing/spec.md" <<'EOF'
+## ADDED Requirements
+
+### Requirement: Invoice totals
+The system SHALL total invoices.
+
+#### Scenario: [billing/sum] Sum of lines
+- **WHEN** a
+- **THEN** b
+EOF
+run effective --living living --change change --out eff-kk1
+check "KK1: a round trip with no delta for the capability keeps every line in order" 'rc_eq 0 && diff "$root/living/onboarding/spec.md" "$root/eff-kk1/onboarding/spec.md" >/dev/null'
+
+# ---- fix pass 16 (KK2): config value types ----
+# Contract: test_command not a string, reports/sources not an array of strings, or pending not a table of
+# arrays of strings is a config problem: check and clean exit 2 naming the key, no traceback, nothing deleted.
+kk2_case() { # description, key, toml line(s)
+  local desc="$1" key="$2" cmd ok
+  for cmd in check clean; do
+    base; valid_xml "$root/reports/keep.xml"; printf '%s\n' "$3" > "$root/coverage.toml"
+    if [ "$cmd" = check ]; then run check --config coverage.toml --spec spec --not-before "$nb"
+    else run clean --config coverage.toml; fi
+    ok=1
+    rc_eq 2 || ok=0; has "$key" || ok=0; lacks Traceback || ok=0
+    [ -e "$root/reports/j.xml" ] && [ -e "$root/reports/keep.xml" ] && [ -e "$root/tests/a.txt" ] || ok=0
+    if [ "$ok" = 1 ]; then pass=$((pass + 1)); echo "ok   $desc ($cmd)"; else fail=$((fail + 1)); echo "FAIL $desc ($cmd) (rc=$rc)"; fi
+  done
+}
+kk2_case "KK2: sources = 5 is a config problem" sources $'reports = ["reports/keep.xml"]\nsources = 5'
+kk2_case "KK2: reports = 7 is a config problem" reports $'reports = 7\nsources = ["tests/*.txt"]'
+kk2_case "KK2: sources = [1] is a config problem" sources $'reports = ["reports/keep.xml"]\nsources = [1]'
+kk2_case "KK2: reports = [1] is a config problem" reports $'reports = [1]\nsources = ["tests/*.txt"]'
+kk2_case "KK2: a non-string test_command is a config problem" test_command $'test_command = 5\nreports = ["reports/keep.xml"]\nsources = ["tests/*.txt"]'
+kk2_case "KK2: a pending table holding a non-array is a config problem" feat-x $'reports = ["reports/keep.xml"]\nsources = ["tests/*.txt"]\n[pending]\nfeat-x = 5'
+kk2_case "KK2: a pending array holding a non-string is a config problem" feat-x $'reports = ["reports/keep.xml"]\nsources = ["tests/*.txt"]\n[pending]\nfeat-x = [1]'
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
