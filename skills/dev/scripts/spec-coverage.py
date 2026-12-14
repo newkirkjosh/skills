@@ -129,6 +129,11 @@ def parse_delta(text):
             purpose = [] if re.match(r"^##\s+Purpose\s*$", line) else None
             if purpose is not None:
                 ops["PURPOSE"] = purpose
+            else:
+                ops["PROBLEMS"].append(f"unrecognised level-two heading: {line.strip()}")
+            continue
+        if section is None and REQ_RE.match(line):
+            ops["PROBLEMS"].append(f"requirement outside a recognised section: {line.strip()}")
             continue
         if purpose is not None and section is None:
             purpose.append(line)
@@ -155,6 +160,8 @@ def parse_delta(text):
             ops[section].append(cur)
         elif cur is not None:
             cur[1].append(line)
+        elif SCEN_RE.match(line):
+            ops["PROBLEMS"].append(f"scenario before any requirement in {section} Requirements: {line.strip()}")
     close_rename()
     if ops["PURPOSE"] is not None:
         body = "\n".join(ops["PURPOSE"]).strip()
@@ -937,7 +944,15 @@ def cmd_check(args):
     results = {}
     for r in fresh:
         root = roots[r]
-        suites = [e for e in root.iter() if local(e.tag) == "testsuite"]
+        suites, stack = [], [root]
+        while stack:
+            el = stack.pop()
+            if local(el.tag) in ("testsuites", "testsuite"):
+                for k in el:
+                    if local(k.tag) == "testsuite":
+                        stack.append(k)
+                if local(el.tag) == "testsuite":
+                    suites.append(el)
         for tc in (k for suite in suites for k in suite if local(k.tag) == "testcase"):
             bad = set()
             kids = {local(k.tag) for k in tc}
