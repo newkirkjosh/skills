@@ -428,6 +428,20 @@ def remove_caps(root, names):
     return gone
 
 
+def destination_problems(root, names):
+    """Messages for each capability under `root` whose path exists but is not a real directory
+    holding (at most) a regular-file spec.md."""
+    out = []
+    for cap in names:
+        d = os.path.join(root, cap)
+        sp = os.path.join(d, "spec.md")
+        if os.path.lexists(d) and (os.path.islink(d) or not os.path.isdir(d)):
+            out.append(f"{d}: capability path exists and is not a directory; refusing")
+        elif os.path.lexists(sp) and (os.path.islink(sp) or not os.path.isfile(sp)):
+            out.append(f"{sp}: spec.md exists and is not a regular file; refusing")
+    return out
+
+
 def cmd_effective(args):
     try:
         caps, _ = build_effective(args.living, args.change or [])
@@ -454,6 +468,7 @@ def cmd_effective(args):
             if os.path.islink(d) or os.path.islink(os.path.join(d, "spec.md")):
                 bad.append(f"{d}: would be written through a symlink; refusing")
         bad.extend(hardlink_problems(args.out, caps))
+        bad.extend(destination_problems(args.living, [c for c in caps if os.path.lexists(os.path.join(args.living, c))]))
         if bad:
             print("refused: nothing written", file=sys.stderr)
             for p in bad:
@@ -481,7 +496,8 @@ def cmd_merge(args):
         print("no capability deltas in the change; living spec unchanged")
         return 0
     writes = {c: caps[c] for c in touched if caps[c]}
-    bad = hardlink_problems(args.living, writes)
+    bad = destination_problems(args.living, touched)
+    bad.extend(hardlink_problems(args.living, writes))
     if bad:
         print("refused: nothing written", file=sys.stderr)
         for p in bad:
@@ -665,6 +681,10 @@ def validate_paths(entries, reports, forbid_dir=False):
         msg = report_path_problem(r)
         if msg:
             return msg
+        rel = project_relative(r)
+        link = link_component(rel) if rel is not None else None
+        if link:
+            return link_message(link, "report path")
         if os.path.commonpath([cwd, os.path.realpath(r)]) != cwd:
             return f"report resolves outside the working directory: {r}"
         if forbid_dir and os.path.isdir(r):
