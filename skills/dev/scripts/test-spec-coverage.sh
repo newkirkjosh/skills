@@ -2131,6 +2131,75 @@ EOF
 mg
 check "EE2: a normal delta with ## Purpose still merges (exit 0)" 'rc_eq 0 && grep -q onboarding/too-long "$root/living/onboarding/spec.md"'
 
+# ---- fix pass 13 (GG1): status and result attributes are matched by local name ----
+# Contract: every attribute of a testcase whose local name is `status` or `result`, namespaced or not
+# (several may coexist), is checked independently by the D1/E1 rules.
+attrcase 'xmlns:j="urn:junit" j:status="notrun"'
+check "GG1: a namespaced status=notrun exits 1 as skipped" 'rc_eq 1 && has_tok onboarding/trim#strips && has "matching testcase skipped"'
+attrcase 'xmlns:j="urn:junit" j:result="failed"'
+check "GG1: a namespaced result=failed exits 1 as failed" 'rc_eq 1 && has_tok onboarding/trim#strips && has "matching testcase failed"'
+attrcase 'xmlns:j="urn:junit" status="run" j:result="failed"'
+check "GG1: a plain status=run beside a namespaced result=failed exits 1 as failed" 'rc_eq 1 && has "matching testcase failed"'
+attrcase 'xmlns:a="urn:a" xmlns:b="urn:b" a:status="run" b:status="skipped"'
+check "GG1: two namespaced status attributes are each checked (one skipped exits 1)" 'rc_eq 1 && has "matching testcase skipped"'
+attrcase 'xmlns:j="urn:junit" j:status="weird"'
+check "GG1: an unknown namespaced status value exits 1 as not passing" 'rc_eq 1 && has "matching testcase not passing (status=weird)"'
+# Regression guard: passes today and must keep passing.
+attrcase 'xmlns:j="urn:junit" j:status="passed"'
+check "GG1: a namespaced status=passed passes" 'rc_eq 0'
+
+# ---- fix pass 13 (GG2): effective --out must be fresh ----
+# Contract: `effective --out D` refuses (exit 1, names D, writes nothing) when D exists and is not an empty
+# directory. A missing D or an existing empty directory works.
+living_fixture; mkdir -p "$root/eff-g2"; echo stale > "$root/eff-g2/old.txt"; before=$(tree_hash "$root")
+run effective --living living --change change --out eff-g2
+check "GG2: --out into a non-empty directory exits 1 naming it" 'rc_eq 1 && has eff-g2'
+check "GG2: a refused non-empty --out writes nothing" '[ "$before" = "$(tree_hash "$root")" ]'
+living_fixture; mkdir -p "$root/eff-g2/onboarding"; echo stale > "$root/eff-g2/onboarding/spec.md"; before=$(tree_hash "$root")
+run effective --living living --change change --out eff-g2
+check "GG2: --out holding a stale capability tree is refused and left untouched" 'rc_eq 1 && has eff-g2 && [ "$before" = "$(tree_hash "$root")" ]'
+living_fixture; : > "$root/eff-g2-file"
+run effective --living living --change change --out eff-g2-file
+check "GG2: --out that is an existing regular file exits 1 naming it" 'rc_eq 1 && has eff-g2-file && [ ! -s "$root/eff-g2-file" ]'
+# Regression guards: pass today and must keep passing.
+living_fixture; mkdir -p "$root/eff-g2"
+run effective --living living --change change --out eff-g2
+check "GG2: --out into an existing empty directory works" 'rc_eq 0 && [ -f "$root/eff-g2/onboarding/spec.md" ]'
+living_fixture
+run effective --living living --change change --out eff-g2
+check "GG2: --out to a missing directory works" 'rc_eq 0 && [ -f "$root/eff-g2/onboarding/spec.md" ]'
+# A delta that removes a capability's last requirement must not leave the capability behind in a reused --out.
+living_fixture
+mkdir -p "$root/living/legacy" "$root/change/specs/legacy"
+cat > "$root/living/legacy/spec.md" <<'EOF'
+# legacy Specification
+
+## Purpose
+Legacy behaviour that is being retired from the product entirely.
+
+## Requirements
+
+### Requirement: Old thing
+The system SHALL do the old thing.
+
+#### Scenario: [legacy/old] Old thing
+- **WHEN** x
+- **THEN** y
+EOF
+run effective --living living --change change --out eff-g2a
+check "GG2: the first effective run keeps the legacy capability" 'rc_eq 0 && [ -f "$root/eff-g2a/legacy/spec.md" ]'
+cat > "$root/change/specs/legacy/spec.md" <<'EOF'
+## REMOVED Requirements
+
+### Requirement: Old thing
+**Reason**: retired.
+**Migration**: none.
+EOF
+run effective --living living --change change --out eff-g2a
+check "GG2: a second run into the same --out after the last requirement is removed is refused naming it" 'rc_eq 1 && has eff-g2a && [ -f "$root/eff-g2a/legacy/spec.md" ]'
+run effective --living living --change change --out eff-g2b
+check "GG2: a fresh --out after the removal has no trace of the removed capability" 'rc_eq 0 && [ -f "$root/eff-g2b/onboarding/spec.md" ] && [ ! -e "$root/eff-g2b/legacy" ]'
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
