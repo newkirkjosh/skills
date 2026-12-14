@@ -2033,6 +2033,104 @@ check "AA3: clean with a glob reaching a symlinked directory is refused (exit 2)
 aa3_clean_fixture; run clean --reports "$aa3_dir/*.xml" "../*.xml"
 check "AA3: clean with a .. glob is refused (exit 2) and deletes nothing" 'rc_eq 2 && [ -e "$root/$aa3_dir/a.xml" ]'
 
+# ---- fix pass 12 (EE1): testcases are read only along the suite hierarchy ----
+# Contract: testcases count only as direct children of a testsuite that is the root or a direct child of a
+# testsuites/testsuite. Anything inside system-out, properties or a testcase's children is ignored.
+ee1_run() { # xml body for the single report; source holds one token
+  base; src "$root/tests/a.txt" onboarding/empty-name#rejects-blank onboarding/long-name#limit onboarding/trim#strips
+  printf '<?xml version="1.0"?>\n%s\n' "$1" > "$root/reports/j.xml"; ck
+}
+ee1_two='<testcase name="onboarding/long-name#limit x"/><testcase name="onboarding/trim#strips x"/>'
+ee1_run "<testsuite tests=\"0\"><system-out><testsuite><testcase name=\"onboarding/empty-name#rejects-blank x\"/></testsuite></system-out>$ee1_two</testsuite>"
+check "EE1: a testcase inside system-out is not credited (exit 1, no matching testcase)" 'rc_eq 1 && has "no matching testcase" && has_tok onboarding/empty-name#rejects-blank'
+ee1_run "<testsuite><properties><testcase name=\"onboarding/empty-name#rejects-blank x\"/></properties>$ee1_two</testsuite>"
+check "EE1: a testcase inside properties is not credited (exit 1)" 'rc_eq 1 && has "no matching testcase" && has_tok onboarding/empty-name#rejects-blank'
+ee1_run "<testsuite><system-err><testsuites><testsuite><testcase name=\"onboarding/empty-name#rejects-blank x\"/></testsuite></testsuites></system-err>$ee1_two</testsuite>"
+check "EE1: a testsuites tree inside system-err is not credited (exit 1)" 'rc_eq 1 && has "no matching testcase"'
+ee1_run "<testsuite><testcase name=\"onboarding/empty-name#rejects-blank x\"><system-out><testcase name=\"onboarding/long-name#limit x\"/></system-out></testcase><testcase name=\"onboarding/trim#strips x\"/></testsuite>"
+check "EE1: a testcase nested inside a testcase is not credited (exit 1)" 'rc_eq 1 && has "no matching testcase" && has_tok onboarding/long-name#limit'
+ee1_run "<testsuites><testsuite><testsuite><testcase name=\"onboarding/empty-name#rejects-blank x\"/></testsuite>$ee1_two</testsuite></testsuites>"
+check "EE1: testsuites > testsuite > testsuite > testcase is still credited (exit 0)" 'rc_eq 0'
+ee1_run "<testsuite><testsuite><testcase name=\"onboarding/empty-name#rejects-blank x\"/></testsuite>$ee1_two</testsuite>"
+check "EE1: a bare testsuite root with a nested testsuite is still credited (exit 0)" 'rc_eq 0'
+
+# ---- fix pass 12 (EE2): a capability delta has a strict structure ----
+# Contract: a level-two heading other than ## ADDED|MODIFIED|REMOVED|RENAMED Requirements (or ## Purpose) is
+# refused naming it; so is a ### Requirement: outside a recognised section and a #### Scenario: before any
+# requirement in its section. Exit 1, nothing written, merge and effective alike.
+living_fixture
+delta <<'EOF'
+## MODIFED Requirements
+
+### Requirement: Name trimming
+The system SHALL trim everything.
+
+#### Scenario: [onboarding/trim] Whitespace trimmed
+- **WHEN** the name has outer spaces
+- **THEN** they are removed
+EOF
+refused "EE2: a mistyped section heading (## MODIFED Requirements) is refused naming it" "MODIFED"
+living_fixture
+delta <<'EOF'
+### Requirement: Orphan
+The system SHALL be orphaned.
+
+#### Scenario: [onboarding/orphan] Orphan
+- **WHEN** x
+- **THEN** y
+
+## ADDED Requirements
+
+### Requirement: Name length
+The system SHALL cap names at 80 characters.
+
+#### Scenario: [onboarding/too-long] Name too long
+- **WHEN** the name exceeds 80 characters
+- **THEN** the form is rejected
+EOF
+refused "EE2: a requirement before any section is refused naming it" "Orphan"
+living_fixture
+delta <<'EOF'
+## ADDED Requirements
+
+#### Scenario: [onboarding/loose] Loose scenario
+- **WHEN** x
+- **THEN** y
+EOF
+refused "EE2: a scenario directly under a section with no requirement is refused naming it" "onboarding/loose"
+living_fixture
+delta <<'EOF'
+## Notes
+
+Some prose.
+
+## ADDED Requirements
+
+### Requirement: Name length
+The system SHALL cap names at 80 characters.
+
+#### Scenario: [onboarding/too-long] Name too long
+- **WHEN** the name exceeds 80 characters
+- **THEN** the form is rejected
+EOF
+refused "EE2: an unknown level-two heading (## Notes) is refused naming it" "Notes"
+living_fixture
+delta <<'EOF'
+## Purpose
+Onboarding, revised.
+
+## ADDED Requirements
+
+### Requirement: Name length
+The system SHALL cap names at 80 characters.
+
+#### Scenario: [onboarding/too-long] Name too long
+- **WHEN** the name exceeds 80 characters
+- **THEN** the form is rejected
+EOF
+mg
+check "EE2: a normal delta with ## Purpose still merges (exit 0)" 'rc_eq 0 && grep -q onboarding/too-long "$root/living/onboarding/spec.md"'
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
