@@ -947,7 +947,7 @@ run check --spec spec --sources 'tests/*.txt' --reports reports/link.xml --not-b
 check "path safety: a report symlinked outside the working directory exits 2 naming it" 'rc_eq 2 && has reports/link.xml'
 base; ln -s j.xml "$root/reports/inside.xml"
 run check --spec spec --sources 'tests/*.txt' --reports reports/inside.xml --not-before "$nb"
-check "path safety: a report symlinked within the working directory is accepted" 'rc_eq 0'
+check "path safety: a report symlinked within the working directory exits 2 naming it (MM1)" 'rc_eq 2 && has reports/inside.xml'
 
 # ---- fix pass 3 (D1): status and result attributes are checked independently ----
 # Contract: a present attribute passes only when its value (any case) is one of run ran executed pass
@@ -1424,15 +1424,15 @@ check "H2: writes under an absolute --out go to its real path (ancestors are not
 
 # ---- fix pass 5 (H3): clean checks the report's parent directories ----
 # Contract: every component of a report path's parent at or below the working directory must be a real
-# directory; otherwise exit 2 naming it, nothing deleted. A final-component symlink is removed as a link.
+# directory; otherwise exit 2 naming it, nothing deleted. A final-component symlink is refused too (MM1).
 clean_fixture; mkdir -p "$work/outside-h3-$n"; ln -s "$root/reports/keep.xml" "$work/outside-h3-$n/x.xml"; ln -s "$work/outside-h3-$n" "$root/reports/sub"
 run clean --reports reports/a.xml reports/sub/x.xml
 clean_refused "H3: a report whose parent directory is a symlink is refused, naming it, deleting nothing" "reports/sub"
 check "H3: the entry in the symlinked-to directory survives" '[ -L "$work/outside-h3-$n/x.xml" ] && [ -e "$root/reports/keep.xml" ]'
 clean_fixture; ln -s "$root/reports/keep.xml" "$root/reports/link.xml"
 run clean --reports reports/link.xml
-check "H3: a report whose final component is a symlink is removed as a link" 'rc_eq 0 && [ ! -e "$root/reports/link.xml" ] && [ ! -L "$root/reports/link.xml" ]'
-check "H3: the target of the removed link survives" '[ -e "$root/reports/keep.xml" ]'
+check "H3: a report whose final component is a symlink is refused, naming it (MM1)" 'rc_eq 2 && has reports/link.xml && [ -L "$root/reports/link.xml" ]'
+check "H3: the target of the refused link survives" '[ -e "$root/reports/keep.xml" ]'
 clean_fixture; mkdir -p "$work/outside-h3b-$n"; ln -s "$work/outside-h3b-$n" "$root/linkdir"
 printf 'reports = ["reports/a.xml", "linkdir/y.xml"]\n' > "$root/coverage.toml"; valid_xml "$work/outside-h3b-$n/y.xml"
 run clean --config coverage.toml
@@ -2313,6 +2313,67 @@ kk2_case "KK2: reports = [1] is a config problem" reports $'reports = [1]\nsourc
 kk2_case "KK2: a non-string test_command is a config problem" test_command $'test_command = 5\nreports = ["reports/keep.xml"]\nsources = ["tests/*.txt"]'
 kk2_case "KK2: a pending table holding a non-array is a config problem" feat-x $'reports = ["reports/keep.xml"]\nsources = ["tests/*.txt"]\n[pending]\nfeat-x = 5'
 kk2_case "KK2: a pending array holding a non-string is a config problem" feat-x $'reports = ["reports/keep.xml"]\nsources = ["tests/*.txt"]\n[pending]\nfeat-x = [1]'
+
+# ---- fix pass 17 (MM1): a symlinked report is refused before it is read ----
+# Contract: a declared report path (or a glob match) that is a symlink, or has a symlinked component at or
+# below the working directory, makes check and clean exit 2 naming the path; nothing is read or deleted.
+mm1_fixture() { # a stale-looking fixture holds passing testcases; the real report is absent
+  base; rm -f "$root/reports/j.xml"; mkdir -p "$root/openspec/fixtures"
+  junit "$root/openspec/fixtures/passing.xml" "${base_pass[@]}"
+}
+mm1_fixture; ln -s ../openspec/fixtures/passing.xml "$root/reports/results.xml"
+run check --spec spec --sources 'tests/*.txt' --reports reports/results.xml --not-before "$nb"
+check "MM1: check refuses a report symlinked to a passing fixture (exit 2, naming it)" 'rc_eq 2 && has reports/results.xml && lacks "ok:"'
+run clean --reports reports/results.xml
+check "MM1: clean refuses a symlinked report (exit 2, naming it)" 'rc_eq 2 && has reports/results.xml'
+check "MM1: clean leaves the link and its target in place" '[ -L "$root/reports/results.xml" ] && [ -e "$root/openspec/fixtures/passing.xml" ]'
+mm1_fixture; ln -s ../openspec/fixtures/passing.xml "$root/reports/results.xml"
+run check --spec spec --sources 'tests/*.txt' --reports 'reports/*.xml' --not-before "$nb"
+check "MM1: check refuses a symlink matched by a report glob (exit 2, naming it)" 'rc_eq 2 && has reports/results.xml && lacks "ok:"'
+run clean --reports 'reports/*.xml'
+check "MM1: clean refuses a symlink matched by a report glob (exit 2, naming it)" 'rc_eq 2 && has reports/results.xml'
+check "MM1: clean through a glob leaves the link and its target in place" '[ -L "$root/reports/results.xml" ] && [ -e "$root/openspec/fixtures/passing.xml" ]'
+mm1_fixture; rm -rf "$root/reports"; mkdir -p "$root/real-reports"; junit "$root/real-reports/j.xml" "${base_pass[@]}"; ln -s real-reports "$root/reports"
+run check --spec spec --sources 'tests/*.txt' --reports reports/j.xml --not-before "$nb"
+check "MM1: check refuses a report under a symlinked reports directory (exit 2, naming it)" 'rc_eq 2 && has reports && lacks "ok:"'
+run clean --reports reports/j.xml
+check "MM1: clean refuses a report under a symlinked reports directory and deletes nothing" 'rc_eq 2 && has reports && [ -e "$root/real-reports/j.xml" ]'
+
+# ---- fix pass 17 (MM2): merge and effective --out preflight every destination ----
+# Contract: for every capability it will touch, the capability path, if it exists, must be a real directory
+# and its spec.md, if it exists, a regular file; otherwise exit 1 naming the path and nothing is written.
+mm2_fixture() {
+  new_root; mkdir -p "$root/openspec/specs" "$root/change/specs/a" "$root/change/specs/b"
+  local c
+  for c in a b; do
+    cat > "$root/change/specs/$c/spec.md" <<EOF
+## ADDED Requirements
+
+### Requirement: Thing $c
+The system SHALL do $c.
+
+#### Scenario: [$c/one] One
+- **WHEN** x
+- **THEN** y
+EOF
+  done
+}
+mm2_fixture; mkdir -p "$root/openspec/specs/b/spec.md"; before=$(tree_hash "$root")
+run merge --living openspec/specs --change change
+check "MM2: merge with a directory at a capability's spec.md exits 1 naming it" 'rc_eq 1 && has openspec/specs/b/spec.md'
+check "MM2: that refused merge creates no other capability" '[ ! -e "$root/openspec/specs/a" ] && [ "$before" = "$(tree_hash "$root")" ]'
+mm2_fixture; mkdir -p "$root/openspec/specs/b/spec.md"; before=$(tree_hash "$root")
+run effective --living openspec/specs --change change --out out-mm2
+check "MM2: effective --out with a directory at a living capability's spec.md exits 1 naming it" 'rc_eq 1 && has openspec/specs/b/spec.md'
+check "MM2: that refused effective --out writes nothing" '[ ! -e "$root/out-mm2" ] && [ "$before" = "$(tree_hash "$root")" ]'
+mm2_fixture; printf 'x\n' > "$root/openspec/specs/b"; before=$(tree_hash "$root")
+run merge --living openspec/specs --change change
+check "MM2: merge with a regular file at a capability path exits 1 naming it" 'rc_eq 1 && has openspec/specs/b'
+check "MM2: that refused merge writes nothing" '[ ! -e "$root/openspec/specs/a" ] && [ "$before" = "$(tree_hash "$root")" ]'
+mm2_fixture; printf 'x\n' > "$root/openspec/specs/b"; before=$(tree_hash "$root")
+run effective --living openspec/specs --change change --out out-mm2
+check "MM2: effective --out with a regular file at a living capability path exits 1 naming it" 'rc_eq 1 && has openspec/specs/b'
+check "MM2: that refused effective --out writes nothing" '[ ! -e "$root/out-mm2" ] && [ "$before" = "$(tree_hash "$root")" ]'
 
 echo
 echo "$pass passed, $fail failed"
