@@ -432,6 +432,10 @@ def cmd_effective(args):
             if msg:
                 bad.append(msg)
         bad.extend(symlink_problems(args.out, "--out directory"))
+        if os.path.lexists(args.out) and not (
+            os.path.isdir(args.out) and not os.listdir(args.out)
+        ):
+            bad.append(f"{args.out}: --out must be a new or empty directory; refusing")
         for cap in caps:
             d = os.path.join(args.out, cap)
             if os.path.islink(d) or os.path.islink(os.path.join(d, "spec.md")):
@@ -962,9 +966,9 @@ def cmd_check(args):
                 bad.add("failed")
             if "skipped" in kids:
                 bad.add("skipped")
-            for name in ("status", "result"):
-                raw = tc.get(name)
-                if raw is None:
+            for aname, raw in tc.attrib.items():
+                name = local(aname)
+                if name not in ("status", "result"):
                     continue
                 val = raw.strip()
                 low = val.lower()
