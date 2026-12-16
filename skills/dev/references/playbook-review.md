@@ -2,7 +2,7 @@
 
 **Write scope:** reads only (`git`, `git worktree list --porcelain`, and the `github` skill's reads write nothing), plus the review ledger in its out-of-tree location (`cross-review-review-continuity.md` says where), and the scratch prompt and the log, written as new files in one fresh `mktemp -d` directory, plus the runner's own temporary directory (which `mktemp -d` creates under `${TMPDIR:-/tmp}`), each target checked before each write to resolve outside the reviewed tree, the ledger included (Step 2). Nothing else: the playbook never edits the reviewed work, commits, pushes, posts, replies to or resolves threads, or merges, and it creates no branch, worktree, issue or PR. There is no Scope Brief, change folder, sprint contract, tracker mapping, lifecycle worktree or role spawn: this is not a coordinator run. The terminal report is the Result of `cross-review.md` (Reviewed, Coverage, Dispositions, Unresolved blockers, Evidence), after which the playbook ends.
 
-A direct `/dev review …` request: the other model family reviews a committed change or a draft document read-only, or triage assesses hosted review findings. The caller here is the user: the user applies any fix and does any service write (a reply, a resolve, a post). Everything else, namely the modes, the ledger, the prompt, the run, triage, convergence and the Result, is `cross-review.md`'s; read it and follow it, and restate none of it.
+A direct review request, either `/dev review …` with an explicit target or a request `dev` matched to this playbook by task and the user confirmed: the other model family reviews a committed change or a draft document read-only, or triage assesses hosted review findings. The caller here is the user: the user applies any fix and does any service write (a reply, a resolve, a post). Everything else, namely the modes, the ledger, the prompt, the run, triage, convergence and the Result, is `cross-review.md`'s; read it and follow it, and restate none of it.
 
 ## Step 1: Find the target
 
@@ -14,7 +14,7 @@ Pick the mode from what follows `review`, using the table in `cross-review.md`'s
 | a draft file | document |
 | a PR's hosted review findings | hosted triage |
 
-A bare `/dev review` with no target asks the user for it and writes nothing: it runs no reviewer and creates no ledger, prompt or log file.
+A bare `/dev review` with no target, or one with only a contextual reference ("this change"), asks the user for it, or confirms the one it resolved, and writes nothing until then: it runs no reviewer and creates no ledger, prompt or log file.
 
 Then resolve every input read-only, and pin the version, before `cross-review.md`'s Step 2 (the `github` and `git` reads below write nothing):
 
