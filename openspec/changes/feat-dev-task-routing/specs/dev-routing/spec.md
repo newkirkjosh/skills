@@ -19,7 +19,7 @@ When a `dev` request asks by task for a spec, a review or product discovery, and
 - **THEN** `dev` names the `discovery` playbook and its write scope, asks for confirmation, and writes nothing before the user confirms
 
 #### Scenario: [dev-routing/declined] A plain decline ends the run
-- **WHEN** `dev` shows a task-matched playbook and the user answers only "no" (or otherwise declines without a new request)
+- **WHEN** `dev` shows a task-matched playbook or a `team` queue and the user answers only "no" (or otherwise declines without a new request)
 - **THEN** `dev` writes nothing, starts no other route (no pickup, lifecycle or new work), and ends
 
 #### Scenario: [dev-routing/declined-redirect] A decline with a new request routes that request
@@ -31,13 +31,13 @@ When a `dev` request asks by task for a spec, a review or product discovery, and
 - **THEN** `dev` asks which one the user means, naming both, and writes nothing until they answer
 
 ### Requirement: Keywords keep working
-A request that starts with `/dev spec`, `/dev review`, `/dev discovery` or `/dev team` followed by an explicit target SHALL select that playbook as before, with no added confirmation step. An explicit target is: for `spec`, a change name with a `feat-`, `fix-` or `chore-` prefix in kebab case; for `review`, a change name, a branch name, a worktree or file path, or a PR number or URL; for `discovery`, a description of the idea or project; for `team`, what `playbook-team.md` accepts. A contextual reference ("this change", "it", "the PR", "that doc") is never an explicit target, even when the agent could resolve it.
+A request that starts with `/dev spec`, `/dev review` or `/dev discovery` followed by an explicit target SHALL select that playbook as before, with no added confirmation step. An explicit target is: for `spec`, a change name with a `feat-`, `fix-` or `chore-` prefix in kebab case; for `review`, a change name, a branch name, a worktree or file path, or a PR number or URL; for `discovery`, a description of the idea or project. `/dev team` selects `team` as before, but always shows its queue for a go-ahead (Team by task). A contextual reference ("this change", "it", "the PR", "that doc") is never an explicit target, even when the agent could resolve it.
 
 #### Scenario: [dev-routing/contextual-target] A contextual target goes through confirmation
 - **WHEN** the user invokes `/dev review this change` in a worktree whose change the agent could identify
 - **THEN** `dev` treats it as task-matched: it names the `review` playbook, the change it resolved and the write scope, and runs no reviewer and writes no ledger until the user confirms
 
-#### Scenario: [dev-routing/keyword-unchanged] A keyword with a valid target runs as before
+#### Scenario: [dev-routing/keyword-unchanged] A keyword with an explicit target runs as before
 - **WHEN** the user invokes `/dev spec feat-example`
 - **THEN** `dev` runs the `spec` playbook for `feat-example` exactly as before this change, with no extra confirmation
 
@@ -48,13 +48,40 @@ When a `spec`, `review` or `discovery` keyword is followed by text that is not a
 - **WHEN** the user invokes `/dev spec it please` after discussing an issue
 - **THEN** `dev` does not create a change called `it`; it proposes a `feat-`, `fix-` or `chore-` change name from the conversation, shows the `spec` playbook and its write scope, and writes nothing until the user confirms
 
-### Requirement: Team stays explicit
-The `team` playbook SHALL be selected only by `/dev team`; wording alone MUST NOT start a `team` run. A request worded as `team`'s job (several changes at once, in parallel or as a batch, or merging them) SHALL get a write-free pointer to `/dev team` and end, before any later route.
+### Requirement: Team by task, with a queue go-ahead
+A request worded as `team`'s job (several changes at once, in parallel or as a batch, or merging them), or one starting with `/dev team`, SHALL select the `team` playbook. Before the run lock or any other write, `team` SHALL resolve its set of changes read-only and show the queue: each change, its order, and whether it would be merged or stop at merge-ready with the reason. It MUST NOT start until the user gives an explicit go-ahead; a request to show or state the plan is not a go-ahead. The approved queue and the go-ahead message SHALL be recorded in the run state when the run lock is taken.
 
-#### Scenario: [dev-routing/team-wording] Parallel wording does not start team
+#### Scenario: [dev-routing/team-by-task] Team wording shows the queue
 - **WHEN** the user invokes `/dev run these three changes in parallel and merge them`
-- **THEN** `dev` does not select the `team` playbook, says that `/dev team` runs several changes and merges them, and ends: it writes nothing and starts no other route (no pickup, lifecycle or new work)
+- **THEN** `dev` selects `team`, shows the three changes in order with which would be merged and which would stop at merge-ready and why, and takes no run lock, starts no worker and writes nothing until the user says go
+
+#### Scenario: [dev-routing/team-keyword-queue] The keyword also waits for the go-ahead
+- **WHEN** the user invokes `/dev team feat-a feat-b`
+- **THEN** `team` shows the queue for `feat-a` and `feat-b` and waits for the go-ahead before taking the run lock
+
+#### Scenario: [dev-routing/plan-not-go] Asking for the plan is not a go-ahead
+- **WHEN** the queue is shown and the user replies "what would you merge first?" or "show me the plan"
+- **THEN** `team` answers and still waits; it starts only on an explicit go-ahead
+
+#### Scenario: [dev-routing/queue-recorded] The approved queue is recorded
+- **WHEN** the user gives the go-ahead for a queue
+- **THEN** the run state records the queue's changes and the go-ahead message verbatim, written when the run lock is taken and before any worker starts
 
 #### Scenario: [dev-routing/team-reinvocation] A team re-invocation never task-matches
 - **WHEN** a numbered `team` re-invocation of a coordinator quotes "write the spec" or "review"
 - **THEN** it routes to pickup as before and never selects the `spec`, `review` or `discovery` playbook
+
+### Requirement: Merge grant
+An agent SHALL merge a PR only with the user's go-ahead for that PR: a `team` queue the user approved that lists the PR's change, or the user asking it to merge that PR. The repository Merge policy in `AGENTS.md` SHALL state this grant, and the `team` merge gate MUST refuse a PR whose change is not in the run's recorded approved queue, or when that record is missing or unreadable.
+
+#### Scenario: [dev-routing/merge-outside-queue] A PR outside the approved queue is not merged
+- **WHEN** during a `team` run a PR becomes merge-ready whose change is not in the recorded approved queue
+- **THEN** the merge gate refuses it and the PR stops at merge-ready, with the reason in the report
+
+#### Scenario: [dev-routing/merge-record-missing] A missing queue record refuses every merge
+- **WHEN** the `team` merge gate cannot read the recorded approved queue
+- **THEN** it refuses the merge, and the PR stops at merge-ready
+
+#### Scenario: [dev-routing/policy-states-grant] The Merge policy states the grant
+- **WHEN** a reader opens the Merge policy in `AGENTS.md`
+- **THEN** it says an agent merges a PR only with the user's go-ahead for it, an approved `team` queue that lists it or a request to merge that PR, and keeps the gates and reserved paths unchanged
