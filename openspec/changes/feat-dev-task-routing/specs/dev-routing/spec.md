@@ -49,7 +49,7 @@ When a `spec`, `review` or `discovery` keyword is followed by text that is not a
 - **THEN** `dev` does not create a change called `it`; it proposes a `feat-`, `fix-` or `chore-` change name from the conversation, shows the `spec` playbook and its write scope, and writes nothing until the user confirms
 
 ### Requirement: Team by task, with a queue go-ahead
-A request worded as `team`'s job (several changes at once, in parallel or as a batch, or merging them), or one starting with `/dev team`, SHALL select the `team` playbook. Before the run lock, holds, preflight or any other write, `team` SHALL resolve its set of changes read-only and show the queue: each change, its order, and its disposition (`merge`, or `merge-ready` with the reason). It MUST NOT start until the user gives an explicit, unqualified go-ahead on the exact queue shown; a request to show or state the plan is not a go-ahead, and a go-ahead with conditions or changes requires a revised queue and a fresh go-ahead. After the lock, the re-resolved set MUST NOT grow and a disposition MUST NOT widen. The approved queue (each change with its disposition), the go-ahead message and a digest of the shown queue SHALL be recorded in the run state when the run lock is taken.
+A request worded as `team`'s job (several changes at once, in parallel or as a batch, or merging them), or one starting with `/dev team`, SHALL select the `team` playbook. Before the run lock, holds, preflight or any other write, `team` SHALL resolve its set of changes read-only and show the queue: each change, its order, and its disposition (`merge`, or `merge-ready` with the reason). It MUST NOT start until the user gives an explicit, unqualified go-ahead on the exact queue shown; a request to show or state the plan is not a go-ahead, and a go-ahead with conditions or changes requires a revised queue and a fresh go-ahead. After the lock, the re-resolved set MUST NOT grow and a disposition MUST NOT widen. The approved queue (each change with its disposition) and the go-ahead message SHALL be logged in the run state when the run lock is taken, for reporting only.
 
 #### Scenario: [dev-routing/team-by-task] Team wording shows the queue
 - **WHEN** the user invokes `/dev run these three changes in parallel and merge them`
@@ -63,9 +63,9 @@ A request worded as `team`'s job (several changes at once, in parallel or as a b
 - **WHEN** the queue is shown and the user replies "what would you merge first?" or "show me the plan"
 - **THEN** `team` answers and still waits; it starts only on an explicit go-ahead
 
-#### Scenario: [dev-routing/queue-recorded] The approved queue is recorded
+#### Scenario: [dev-routing/queue-logged] The approved queue is logged
 - **WHEN** the user gives the go-ahead for a queue
-- **THEN** the run state records each change with its disposition, the go-ahead message verbatim and the shown queue's digest, written when the run lock is taken and before any worker starts
+- **THEN** the run state logs each change with its disposition and the go-ahead message verbatim, written when the run lock is taken and before any worker starts
 
 #### Scenario: [dev-routing/preview-no-writes] The preview writes nothing
 - **WHEN** `team` shows the queue and the user has not yet answered
@@ -84,19 +84,19 @@ A request worded as `team`'s job (several changes at once, in parallel or as a b
 - **THEN** it routes to pickup as before and never selects `team`, `spec`, `review` or `discovery`
 
 ### Requirement: Merge grant
-An agent SHALL merge a PR only with the user's go-ahead for that PR: in an active `team` run, the run's queue as the user approved it lists the PR's change with effective disposition `merge`, as the run's lock-owning supervisor verifies from its own copy; or the user asks it to merge that PR. The repository Merge policy in `AGENTS.md` SHALL state this grant. The `team` merge gate MUST decide membership and disposition from the supervisor's copy, and MUST refuse when the SHA-256 recomputed over the recorded queue entries differs from the supervisor's digest, the record is missing or unreadable, or the supervisor no longer holds its copy.
+An agent SHALL merge a PR only with the user's go-ahead for that PR: in an active `team` run, the run's queue as the user approved it lists the PR's change with effective disposition `merge`, as the run's lock-owning supervisor verifies from its own copy; or the user asks it to merge that PR. The repository Merge policy in `AGENTS.md` SHALL state this grant. The `team` merge gate MUST decide membership and disposition from the supervisor's own copy only, never from the run-state log, and MUST refuse when the supervisor no longer holds its copy.
 
 #### Scenario: [dev-routing/merge-outside-queue] A PR outside the approved queue is not merged
-- **WHEN** during a `team` run a PR becomes merge-ready whose change is not in the recorded approved queue
+- **WHEN** during a `team` run a PR becomes merge-ready whose change is not in the queue the supervisor showed and the user approved
 - **THEN** the merge gate refuses it and the PR stops at merge-ready, with the reason in the report
 
-#### Scenario: [dev-routing/merge-record-missing] A missing or altered queue record refuses every merge
-- **WHEN** the `team` merge gate cannot read the recorded approved queue, its digest differs from the one the supervisor holds, or the supervisor no longer holds the queue it showed
-- **THEN** it refuses the merge, and the PR stops at merge-ready
+#### Scenario: [dev-routing/supervisor-lost] A supervisor without its copy refuses every merge
+- **WHEN** the supervisor no longer holds the queue it showed (lost context, a different session, a resumed run)
+- **THEN** the merge gate refuses, and each remaining PR stops at merge-ready
 
-#### Scenario: [dev-routing/record-edited] An edited record entry is caught
-- **WHEN** after the go-ahead a recorded entry is changed from `merge-ready` to `merge` and the recorded digest field is left as it was
-- **THEN** the digest the supervisor recomputes over the entries differs from the one it holds, and the merge gate refuses
+#### Scenario: [dev-routing/log-edited] An edited log grants nothing
+- **WHEN** after the go-ahead the run-state log is changed so that a change approved as `merge-ready` reads `merge`, or a new change is added to it
+- **THEN** the merge gate still decides from the supervisor's copy and refuses that change
 
 #### Scenario: [dev-routing/narrowed-stays] A narrowed disposition holds at merge time
 - **WHEN** a change approved as `merge` is narrowed to `merge-ready` after the lock because its plan touches a reserved path, and its final PR no longer touches that path
