@@ -30,4 +30,4 @@
 - [x] Also update: `dev-state.py` and its tests encode no named-playbook routing; `dev-state.md`, `README.md`, the `AGENTS.md` Explicit invocation line, `arch-review.md` and `cross-review.md` stay accurate: PASS
 - [x] Catalog checks (agentskills validate, check-descriptions, check-refs, bash -n, every test-*.sh, openspec validate --strict): PASS
 
-Evaluated at: 585023b1bbc1f2b4bf1679258ee4f71adca292a2
+Evaluated at: 03cfd9ecb80207d9f7df1754ec88b2f844939f30
