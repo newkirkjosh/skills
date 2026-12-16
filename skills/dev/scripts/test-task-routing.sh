@@ -33,7 +33,8 @@ review="$dev/references/playbook-review.md"
 discovery="$dev/references/playbook-discovery.md"
 agents="$root/AGENTS.md"
 
-tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+tmp="$(mktemp -d)" && [ -n "$tmp" ] && [ -d "$tmp" ] || { echo "test-task-routing: mktemp -d failed" >&2; exit 2; }
+trap 'rm -rf "$tmp"' EXIT
 # range FILE START END OUT: lines from START to just before END (ERE on whole lines).
 range() { sed -n "/$2/,/$3/p" "$1" | sed '$d' > "$4"; }
 # line FILE ERE OUT: the first line matching, for a one-paragraph extract.
