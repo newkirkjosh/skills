@@ -49,7 +49,7 @@ When a `spec`, `review` or `discovery` keyword is followed by text that is not a
 - **THEN** `dev` does not create a change called `it`; it proposes a `feat-`, `fix-` or `chore-` change name from the conversation, shows the `spec` playbook and its write scope, and writes nothing until the user confirms
 
 ### Requirement: Team by task, with a queue go-ahead
-A request worded as `team`'s job (several changes at once, in parallel or as a batch, or merging them), or one starting with `/dev team`, SHALL select the `team` playbook. Before the run lock, holds, preflight or any other write, `team` SHALL resolve its set of changes read-only and show the queue: each change, its order, and its disposition (`merge`, or `merge-ready` with the reason). It MUST NOT start until the user gives an explicit go-ahead; a request to show or state the plan is not a go-ahead. After the lock, the re-resolved set MUST NOT grow and a disposition MUST NOT widen. The approved queue (each change with its disposition), the go-ahead message and a digest of the shown queue SHALL be recorded in the run state when the run lock is taken.
+A request worded as `team`'s job (several changes at once, in parallel or as a batch, or merging them), or one starting with `/dev team`, SHALL select the `team` playbook. Before the run lock, holds, preflight or any other write, `team` SHALL resolve its set of changes read-only and show the queue: each change, its order, and its disposition (`merge`, or `merge-ready` with the reason). It MUST NOT start until the user gives an explicit, unqualified go-ahead on the exact queue shown; a request to show or state the plan is not a go-ahead, and a go-ahead with conditions or changes requires a revised queue and a fresh go-ahead. After the lock, the re-resolved set MUST NOT grow and a disposition MUST NOT widen. The approved queue (each change with its disposition), the go-ahead message and a digest of the shown queue SHALL be recorded in the run state when the run lock is taken.
 
 #### Scenario: [dev-routing/team-by-task] Team wording shows the queue
 - **WHEN** the user invokes `/dev run these three changes in parallel and merge them`
@@ -75,9 +75,13 @@ A request worded as `team`'s job (several changes at once, in parallel or as a b
 - **WHEN** the user approved "every approved change" and, after the lock, a change folder that was not in the shown queue is now approved
 - **THEN** `team` does not start that change and reports it as excluded from this run
 
-#### Scenario: [dev-routing/team-reinvocation] A team re-invocation never task-matches
-- **WHEN** a numbered `team` re-invocation of a coordinator quotes "write the spec" or "review"
-- **THEN** it routes to pickup as before and never selects the `spec`, `review` or `discovery` playbook
+#### Scenario: [dev-routing/conditional-go] A conditional go-ahead gets a revised queue
+- **WHEN** the queue lists `feat-b` with disposition `merge` and the user replies "go, but don't merge feat-b"
+- **THEN** `team` shows a revised queue with `feat-b` as `merge-ready` and waits for a fresh go-ahead, taking no run lock until then
+
+#### Scenario: [dev-routing/team-reinvocation] A team worker invocation never task-matches
+- **WHEN** a numbered `team` worker invocation, invocation 1 included, carries the run's brief with batch or merge wording, or quotes "write the spec" or "review"
+- **THEN** it routes to pickup as before and never selects `team`, `spec`, `review` or `discovery`
 
 ### Requirement: Merge grant
 An agent SHALL merge a PR only with the user's go-ahead for that PR: in an active `team` run, the run's queue as the user approved it lists the PR's change with effective disposition `merge`, as the run's lock-owning supervisor verifies from its own copy; or the user asks it to merge that PR. The repository Merge policy in `AGENTS.md` SHALL state this grant. The `team` merge gate MUST decide membership and disposition from the supervisor's copy, and MUST refuse when the SHA-256 recomputed over the recorded queue entries differs from the supervisor's digest, the record is missing or unreadable, or the supervisor no longer holds its copy.
