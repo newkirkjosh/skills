@@ -548,7 +548,7 @@ def inspect(args):
     if all(states[mappings[layer]] == "CLOSED" for layer in layers):
         return done("Phase 6: Cleanup")
     ref = head_ref(branch) if branch else None
-    if not ref or not git("diff", "--stat", base + "..." + ref, "--", ".", ":!openspec/changes").stdout.strip():
+    if not ref or not git("diff", "--stat", base + "..." + ref, "--", ".", ":!openspec/changes", ":!openspec/coverage.toml").stdout.strip():
         return done("Phase 2: Implementation")
     pr = next((p for p in prs if p["headRefName"] == branch and p["state"] == "OPEN"), None)
     # One shared issue is evaluated as a unit across every layer section.

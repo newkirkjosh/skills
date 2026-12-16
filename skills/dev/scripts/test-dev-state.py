@@ -143,6 +143,9 @@ def fake():
     if command == "show-ref":
         return 0 if rest[-1].removeprefix("refs/heads/") in state["branches"] else 1
     if command == "diff" and "--stat" in rest:
+        if state.get("pending_only"):
+            # Only the layer's pending-only coverage.toml commit sits outside the change folder.
+            return emit("" if ":!openspec/coverage.toml" in rest else " openspec/coverage.toml | 2 +")
         return emit(" example.txt | 1 +" if state.get("implementation", True) else "")
     if command == "diff" and "--quiet" in rest:
         return 1 if state.get("implementation", True) else 0
@@ -323,6 +326,7 @@ def run_tests(script):
          mutate=update(issues={"10": "OPEN", "11": "CLOSED"}))
     case("row 7: missing layer branch", "Phase 2: Implementation", mutate=update(branches=[], worktree=False))
     case("row 7: only change-folder commits", "Phase 2: Implementation", mutate=update(implementation=False))
+    case("row 7: only a pending-only coverage.toml commit", "Phase 2: Implementation", mutate=update(pending_only=True))
     case("row 8: absent contract", "Phase 3: Evaluation (start)", mutate=remove("sprint-contract.md"))
     case("row 8: another layer's contract is not this layer", "Phase 3: Evaluation (start)",
          mutate=lambda s: contract(s, layer="other"))
