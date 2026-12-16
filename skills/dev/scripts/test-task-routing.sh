@@ -102,6 +102,8 @@ check "dev-routing/no-escalation#merge-ready-never-widens" \
 check "dev-routing/narrowed-stays#effective-disposition" \
   'has "$gate2" "effective disposition is the approved one, narrowed by the post-lock freeze or any later fresh check, never widened" && has "$gate2" "a narrowed change stays narrowed at merge time even when its final pr no longer touches the reserved path"'
 
+check "dev-routing/log-edited#fabricated-entry-or-edited-disposition-refused" \
+  'gate_refuses && ends_merge_ready && has "$gate2" "a change approved as .merge-ready. is never merged in this run" && has "$gate2" "logs the queue for reporting only, and an edit to it changes nothing here"'
 check "dev-routing/no-escalation#gate-refuses-and-ends-merge-ready" \
   'gate_refuses && ends_merge_ready'
 check "dev-routing/narrowed-stays#gate-refuses-and-ends-merge-ready" \
