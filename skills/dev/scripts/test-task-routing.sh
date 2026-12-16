@@ -60,6 +60,16 @@ tail="$tmp/tail"; line "$skill" '^Wording selects' "$tail"
 # confirms_first: the task-match confirmation boundary in route 2 (show playbook, target, write scope; write nothing until confirmed).
 confirms_first() { has "$taskm" "show the selected playbook, its target and its .{0,3}write scope.{0,3}" && has "$taskm" "write nothing until the user confirms: no change folder, branch, worktree, lock, ledger or reviewer run"; }
 
+# Shared assertions, reused so one wording change is caught under every scenario that depends on it.
+# queue_shown: Step 0 shows each change's order, disposition and reason, then waits for an exact go.
+queue_shown() { has "$step0" "show the queue \(each change, its order, its disposition and the reason, then the excluded changes\) and wait\. only an explicit, unqualified go on the exact queue shown starts the run"; }
+# start_boundary: nothing (no lock, worker or write) exists before the explicit go; the lock is taken only after it.
+start_boundary() { has "$step0" "^### 0\. preview and go-ahead read-only, and before the run lock, holds, preflight or any other write: no lock, hold, probe, worktree, brief or file exists from this run until the user answers" && has "$team" "nothing at all until the user.s go-ahead \(step 0 is read-only\)" && has "$step1" "^### 1\. lock and preflight 1\. take the run lock, write the approved queue and the go-ahead message verbatim"; }
+# gate_refuses: gate 2 refuses a change whose effective disposition is not merge, reported as refused.
+gate_refuses() { has "$gate2" "change must be in that queue with effective disposition .merge.; a change not in the queue \(outside the approved queue, however it became merge-ready\) is refused" && has "$gate2" "a refusal here is .{0,3}refused.{0,3}, with the reason in the report" && has "$outcomes" "not in the approved queue with effective disposition .merge. \(gate 2\) *\| *.{0,3}refused"; }
+# ends_merge_ready: the supervisor maps a refusal to the terminal merge-ready outcome.
+ends_merge_ready() { has "$team" "\*\*refused\*\* \(a terminal reason: the policy forbids it, the sync limit, a rejected merge call; final as .merge-ready \(<reason>\).\)" && has "$team" "five outcomes: \*\*merged\*\*"; }
+
 # ---- Merge grant: one complete condition in the first sentence, retained gates and paths
 check "dev-routing/policy-states-grant#names-go-ahead-and-queue" \
   'has "$grant" "An agent merges a PR only with the user.s go-ahead for that PR: in an active run of .dev.{1,2}s .team. playbook, the run.s queue as the user approved it lists that change for merging, as that run.s supervisor verifies; or the user asks it to merge that PR *$"'
@@ -72,7 +82,7 @@ check "dev-routing/policy-states-grant#every-gate-kept" \
 check "dev-routing/policy-states-grant#throttle-rule-kept" \
   'has "$policy" "CodeRabbit review that is rate-limited or paused doesn.t block once every comment it already posted is settled: record the skip and merge without waiting for the cooldown"'
 check "dev-routing/policy-states-grant#every-reserved-path-kept" \
-  'all_fixed "$handback" "credential handling" "skills/dev/scripts/cross-review.sh" "skills/dev/scripts/test-cross-review.sh" "skills/github/scripts/pr-status.sh" "pr-evidence.py" "wait-for-*.sh" "test-pr-evidence.*" ".github/workflows/" "scripts/check-private.sh" "scripts/install.sh" "REVIEW.md" ".coderabbit.yaml" "this Merge policy or the Code Review Rules section of this file"'
+  'all_fixed "$handback" "credential handling" "skills/dev/scripts/cross-review.sh" "skills/dev/scripts/test-cross-review.sh" "skills/github/scripts/pr-status.sh" "pr-evidence.py" "wait-for-*.sh" "test-pr-evidence.*" ".github/workflows/" "scripts/check-private.sh" "scripts/install.sh" "REVIEW.md" ".coderabbit.yaml" "this Merge policy or the Code Review Rules section of this file" "the Security and privacy section above"'
 
 # ---- Gate 2 decides from the supervisor's copy, with the decision and its trigger together
 check "dev-routing/log-edited#gate-decides-from-supervisor-copy" \
@@ -82,9 +92,9 @@ check "dev-routing/log-edited#gate-log-edit-changes-nothing" \
 check "dev-routing/merge-outside-queue#gate-requires-change-in-queue-with-merge" \
   'has "$gate2" "change must be in that queue with effective disposition .merge.; a change not in the queue \(outside the approved queue, however it became merge-ready\) is refused"'
 check "dev-routing/merge-outside-queue#outcome-is-refused" \
-  'has "$gate2" "a refusal here is .{0,3}refused.{0,3}, with the reason in the report" && has "$outcomes" "not in the approved queue with effective disposition .merge. \(gate 2\) *\| *.{0,3}refused"'
+  'gate_refuses'
 check "dev-routing/merge-outside-queue#supervisor-maps-refused-to-merge-ready" \
-  'has "$team" "\*\*refused\*\* \(a terminal reason: the policy forbids it, the sync limit, a rejected merge call; final as .merge-ready \(<reason>\).\)" && has "$team" "five outcomes: \*\*merged\*\*"'
+  'ends_merge_ready'
 check "dev-routing/supervisor-lost#gate-refuses-without-copy" \
   'has "$gate2" "a supervisor that no longer holds its copy \(lost context, a different session, a resumed run\) refuses every merge, and each remaining pr stops at .merge-ready."'
 check "dev-routing/no-escalation#merge-ready-never-widens" \
@@ -92,17 +102,24 @@ check "dev-routing/no-escalation#merge-ready-never-widens" \
 check "dev-routing/narrowed-stays#effective-disposition" \
   'has "$gate2" "effective disposition is the approved one, narrowed by the post-lock freeze or any later fresh check, never widened" && has "$gate2" "a narrowed change stays narrowed at merge time even when its final pr no longer touches the reserved path"'
 
+check "dev-routing/no-escalation#gate-refuses-and-ends-merge-ready" \
+  'gate_refuses && ends_merge_ready'
+check "dev-routing/narrowed-stays#gate-refuses-and-ends-merge-ready" \
+  'gate_refuses && ends_merge_ready'
+
 # ---- Team preview, go-ahead and freeze (Step 0, the freeze step, Step 1)
 check "dev-routing/team-keyword-queue#unconditional-start-retired" \
   'lacks "$team" "do not ask to confirm a clearly scoped request"'
 check "dev-routing/team-keyword-queue#step0-shows-order-disposition-and-waits" \
-  'has "$step0" "show the queue \(each change, its order, its disposition and the reason, then the excluded changes\) and wait\. only an explicit, unqualified go on the exact queue shown starts the run" && has "$whenteam" "selected by the keyword or by task, started only on a go-ahead"'
+  'queue_shown && has "$whenteam" "selected by the keyword or by task, started only on a go-ahead"'
 check "dev-routing/team-keyword-queue#skill-does-not-exempt-team" \
   'has "$explicit" "keeps its no-confirmation path only when an explicit target follows it: for .spec.,.*for .review.,.*for .discovery." && lacks "$explicit" "for .team." && has "$explicit" "/dev team. always shows its queue and waits for the go-ahead" && has "$tail" "/dev team. always shows its queue and waits for the go-ahead"'
 check "dev-routing/preview-no-writes#preview-before-lock-is-read-only" \
-  'has "$step0" "^### 0\. preview and go-ahead read-only, and before the run lock, holds, preflight or any other write: no lock, hold, probe, worktree, brief or file exists from this run until the user answers" && has "$team" "nothing at all until the user.s go-ahead \(step 0 is read-only\)"'
+  'start_boundary'
 check "dev-routing/preview-no-writes#lock-only-after-go" \
   'has "$step1" "^### 1\. lock and preflight 1\. take the run lock, write the approved queue and the go-ahead message verbatim"'
+check "dev-routing/preview-no-writes#reads-default-policy-from-host-and-stops" \
+  'all_fixed "$step0" "at the repository" "current default tip" "without writing anything locally (no fetch, which writes refs)" "gh api repos/<owner>/<repo>/git/ref/heads/<default> --jq .object.sha" "gh api repos/<owner>/<repo>/contents/AGENTS.md?ref=<sha> --jq .content | base64 -d" && has "$step0" "then the policy at that sha" && has "$step0" "if either read fails, show no queue: report that the policy can.t be verified and stop"'
 check "dev-routing/plan-not-go#plan-request-is-not-go" \
   'has "$step0" "a request to show the plan is not a go, and neither is a request to state it .{0,80}: answer it and keep waiting"'
 check "dev-routing/conditional-go#conditions-need-fresh-go" \
@@ -111,6 +128,10 @@ check "dev-routing/queue-frozen#set-never-grows" \
   'has "$freeze" "re-resolve the set now that the lock is held. the approved set never grows: a change that appears only now .{0,90} is excluded and reported as not in this run, never started"'
 check "dev-routing/queue-frozen#narrow-never-widens" \
   'has "$freeze" "a change that has become ineligible is dropped and reported" && has "$freeze" "a disposition can narrow .{0,80} and the narrowing is logged, but it never widens"'
+check "dev-routing/team-by-task#step0-queue-shows-order-disposition-reason" \
+  'queue_shown'
+check "dev-routing/team-by-task#no-lock-worker-or-write-before-go" \
+  'start_boundary && has "$taskm" "write nothing until the user confirms: no change folder, branch, worktree, lock, ledger or reviewer run"'
 check "dev-routing/team-by-task#team-header-no-keyword-only" \
   'lacks "$team" "explicit use only\.\*\* the user names it as ./dev team. with"'
 check "dev-routing/team-by-task#skill-selects-team-and-requires-go-ahead" \
@@ -143,6 +164,8 @@ check "dev-routing/contextual-target#confirmation-boundary-writes-nothing-first"
   'confirms_first && has "$review" "or one with only a contextual reference \(.{0,40}\), asks the user for it, or confirms the one it resolved, and writes nothing until then: it runs no reviewer and creates no ledger"'
 check "dev-routing/spec-invalid-name#skill-falls-back-to-task-match" \
   'has "$explicit" "for .spec., a kebab-case change name with a .feat-., .fix-. or .chore-. prefix" && has "$explicit" "anything else after a keyword \(.{0,40}\) is not a valid target: never use the words as a change name; handle the request as task-matched, below, proposing a target from the conversation \(for .spec., a .feat-., .fix-. or .chore-. change name\)"'
+check "dev-routing/spec-invalid-name#fallback-goes-through-confirmation-first" \
+  'confirms_first && has "$explicit" "handle the request as task-matched, below, proposing a target from the conversation" && has "$taskm" "selects .spec., .review. or .discovery."'
 check "dev-routing/declined#skill-decline-ends-run" \
   'has "$declined" "a plain decline of the shown playbook or queue .{0,40} ends the run: nothing is written and it starts no other route, since falling through would reach pickup or new work"'
 check "dev-routing/declined#team-step0-plain-decline-ends-run" \
