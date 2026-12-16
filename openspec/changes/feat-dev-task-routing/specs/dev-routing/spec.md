@@ -49,11 +49,11 @@ When a `spec`, `review` or `discovery` keyword is followed by text that is not a
 - **THEN** `dev` does not create a change called `it`; it proposes a `feat-`, `fix-` or `chore-` change name from the conversation, shows the `spec` playbook and its write scope, and writes nothing until the user confirms
 
 ### Requirement: Team stays explicit
-The `team` playbook SHALL be selected only by `/dev team`; wording alone MUST NOT start a `team` run.
+The `team` playbook SHALL be selected only by `/dev team`; wording alone MUST NOT start a `team` run. A request worded as `team`'s job (several changes at once, in parallel or as a batch, or merging them) SHALL get a write-free pointer to `/dev team` and end, before any later route.
 
 #### Scenario: [dev-routing/team-wording] Parallel wording does not start team
 - **WHEN** the user invokes `/dev run these three changes in parallel and merge them`
-- **THEN** `dev` does not select the `team` playbook, and says that `/dev team` runs several changes and merges them
+- **THEN** `dev` does not select the `team` playbook, says that `/dev team` runs several changes and merges them, and ends: it writes nothing and starts no other route (no pickup, lifecycle or new work)
 
 #### Scenario: [dev-routing/team-reinvocation] A team re-invocation never task-matches
 - **WHEN** a numbered `team` re-invocation of a coordinator quotes "write the spec" or "review"

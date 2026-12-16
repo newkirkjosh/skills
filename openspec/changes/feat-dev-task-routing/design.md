@@ -46,7 +46,9 @@
 
 **Decline:** a plain "no" to the confirmation ends the run: nothing is written and no other route runs (falling through would reach pickup or new work, which declining never authorizes). Only a replacement request in the answer ("no, just the status") is routed, from the start, as that request.
 
-**Placement:** the task-match step sits in route 2, after the keyword bullets and before route 3, so precedence is: interrupted sync, keyword, task-matched artifact playbook (confirmed), write-free asks, setup, existing state, new work. Route 1 already applies to the change a `spec` or `review` request targets; a task-matched request gets the same check once its target is known, before the confirmation.
+**Placement:** the task-match step sits in route 2, after the keyword bullets and before route 3, so precedence is: interrupted sync, keyword, task-matched artifact playbook (confirmed) or the `team` pointer, write-free asks, setup, existing state, new work. Route 1 already applies to the change a `spec` or `review` request targets; a task-matched request gets the same check once its target is known, before the confirmation.
+
+**Team wording:** a request worded as `team`'s job (several changes at once, in parallel or as a batch, or merging them) gets a write-free pointer, as `/dev learn` does today: it says `/dev team` runs several changes and merges them, and ends, before route 3. Without this stop it would fall through to pickup or new work and start a lifecycle the user did not ask for.
 
 **Ambiguity:** a request that fits both a task-matched playbook and another route (a feasibility question that could be product discovery; "review" of a change whose lifecycle is running, which could mean Phase 4) asks which one the user means, naming both. A numbered `team` re-invocation never task-matches.
 
