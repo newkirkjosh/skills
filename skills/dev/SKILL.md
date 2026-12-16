@@ -97,7 +97,7 @@ Check in order; first match wins. Read only until a playbook authorizes writes. 
 5. **Existing state, or any `team` re-invocation** → `references/playbook-pickup.md`, which calls `references/lifecycle.md` from its top. Discover state without recreating worktrees: layer branches in `wt list --format=json` (also inspect local branches when their worktree is gone), then an open PR, then the archived change folder on the default branch. An active verified change folder also counts; inspect it before declaring new work. Do not dispatch to a phase here.
 6. **New work:** an observable defect → `references/playbook-bug-fix.md`; anything else → `references/playbook-change.md`. Show the playbook with the Scope Brief confirmation. Architectural root causes go through `change` and its design approval.
 
-Wording selects the write-free and setup playbooks and the new-work front ends directly, and `team`, `spec`, `review` and `discovery` only after the user confirms (route 2); their keywords with an explicit target select them without that confirmation. Existing state selects every lifecycle step.
+Wording selects the write-free and setup playbooks and the new-work front ends directly, and `team`, `spec`, `review` and `discovery` only after the user confirms (route 2); the `spec`, `review` and `discovery` keywords with an explicit target select them without that confirmation, while `/dev team` always shows its queue and waits for the go-ahead. Existing state selects every lifecycle step.
 
 ## Constraints
 
