@@ -80,7 +80,7 @@ A request worded as `team`'s job (several changes at once, in parallel or as a b
 - **THEN** it routes to pickup as before and never selects the `spec`, `review` or `discovery` playbook
 
 ### Requirement: Merge grant
-An agent SHALL merge a PR only with the user's go-ahead for that PR: a `team` queue the user approved that lists the PR's change with disposition `merge`, or the user asking it to merge that PR. The repository Merge policy in `AGENTS.md` SHALL state this grant, and the `team` merge gate MUST refuse a PR whose change is not in the run's approved queue with disposition `merge`, as verified by the lock-owning supervisor against the queue it showed.
+An agent SHALL merge a PR only with the user's go-ahead for that PR: in an active `team` run, the run's queue as the user approved it lists the PR's change with effective disposition `merge`, as the run's lock-owning supervisor verifies from its own copy; or the user asks it to merge that PR. The repository Merge policy in `AGENTS.md` SHALL state this grant. The `team` merge gate MUST decide membership and disposition from the supervisor's copy, and MUST refuse when the SHA-256 recomputed over the recorded queue entries differs from the supervisor's digest, the record is missing or unreadable, or the supervisor no longer holds its copy.
 
 #### Scenario: [dev-routing/merge-outside-queue] A PR outside the approved queue is not merged
 - **WHEN** during a `team` run a PR becomes merge-ready whose change is not in the recorded approved queue
@@ -90,10 +90,18 @@ An agent SHALL merge a PR only with the user's go-ahead for that PR: a `team` qu
 - **WHEN** the `team` merge gate cannot read the recorded approved queue, its digest differs from the one the supervisor holds, or the supervisor no longer holds the queue it showed
 - **THEN** it refuses the merge, and the PR stops at merge-ready
 
+#### Scenario: [dev-routing/record-edited] An edited record entry is caught
+- **WHEN** after the go-ahead a recorded entry is changed from `merge-ready` to `merge` and the recorded digest field is left as it was
+- **THEN** the digest the supervisor recomputes over the entries differs from the one it holds, and the merge gate refuses
+
+#### Scenario: [dev-routing/narrowed-stays] A narrowed disposition holds at merge time
+- **WHEN** a change approved as `merge` is narrowed to `merge-ready` after the lock because its plan touches a reserved path, and its final PR no longer touches that path
+- **THEN** the merge gate still refuses it and the PR stops at merge-ready
+
 #### Scenario: [dev-routing/no-escalation] A change approved as merge-ready is never merged in the run
 - **WHEN** a change was approved with disposition `merge-ready` and the Merge policy on the default branch later allows `team` to merge it
 - **THEN** the merge gate refuses it and the PR stops at merge-ready; merging it needs a new run and a new go-ahead
 
 #### Scenario: [dev-routing/policy-states-grant] The Merge policy states the grant
 - **WHEN** a reader opens the Merge policy in `AGENTS.md`
-- **THEN** it says an agent merges a PR only with the user's go-ahead for it, an approved `team` queue that lists it or a request to merge that PR, and keeps the gates and reserved paths unchanged
+- **THEN** it says an agent merges a PR only with the user's go-ahead for it, either an active `team` run whose approved queue lists that change for merging, as the run's supervisor verifies, or a request to merge that PR, and keeps the gates and reserved paths unchanged
