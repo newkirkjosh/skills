@@ -40,7 +40,11 @@
 
 ## Step 4: Recommendation
 
-**B, plus C's invalid-target fallback.** Route 2 keeps its keywords exactly as they are. A new step after the keywords matches a request by task to `spec`, `review` or `discovery`, shows the playbook, target and write scope, and writes nothing until the user confirms (the route 6 pattern). A `spec`, `review` or `discovery` keyword followed by something that is not a valid target for that playbook is handled by the same task-match step, which proposes a target instead of using the words as a change name. `team` stays keyword-only.
+**B, plus C's invalid-target fallback.** Route 2 keeps its keywords exactly as they are. A new step after the keywords matches a request by task to `spec`, `review` or `discovery`, shows the playbook, target and write scope, and writes nothing until the user confirms (the route 6 pattern). A `spec`, `review` or `discovery` keyword followed by something that is not an explicit target for that playbook is handled by the same task-match step, which proposes a target instead of using the words as a change name. `team` stays keyword-only.
+
+**Explicit targets** (the only forms that keep the keyword's no-confirmation path): `spec`, a kebab-case change name with a `feat-`, `fix-` or `chore-` prefix; `review`, a change name, branch name, worktree or file path, or PR number or URL; `discovery`, a description of the idea or project; `team`, what `playbook-team.md` already accepts. A contextual reference ("this change", "it", "the PR") is never explicit, even when the agent could resolve it, so `/dev review this change` always confirms first.
+
+**Decline:** a plain "no" to the confirmation ends the run: nothing is written and no other route runs (falling through would reach pickup or new work, which declining never authorizes). Only a replacement request in the answer ("no, just the status") is routed, from the start, as that request.
 
 **Placement:** the task-match step sits in route 2, after the keyword bullets and before route 3, so precedence is: interrupted sync, keyword, task-matched artifact playbook (confirmed), write-free asks, setup, existing state, new work. Route 1 already applies to the change a `spec` or `review` request targets; a task-matched request gets the same check once its target is known, before the confirmation.
 

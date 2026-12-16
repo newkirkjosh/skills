@@ -18,23 +18,31 @@ When a `dev` request asks by task for a spec, a review or product discovery, and
 - **WHEN** the user invokes `dev` asking whether an idea is worth building, or for its job stories
 - **THEN** `dev` names the `discovery` playbook and its write scope, asks for confirmation, and writes nothing before the user confirms
 
-#### Scenario: [dev-routing/declined] A declined confirmation writes nothing
-- **WHEN** `dev` shows a task-matched playbook and the user declines or names another route
-- **THEN** `dev` writes nothing for the declined playbook and routes the user's answer from the start
+#### Scenario: [dev-routing/declined] A plain decline ends the run
+- **WHEN** `dev` shows a task-matched playbook and the user answers only "no" (or otherwise declines without a new request)
+- **THEN** `dev` writes nothing, starts no other route (no pickup, lifecycle or new work), and ends
+
+#### Scenario: [dev-routing/declined-redirect] A decline with a new request routes that request
+- **WHEN** the user declines and in the same answer gives a different request ("no, just tell me the status")
+- **THEN** `dev` writes nothing for the declined playbook and routes only that new request from the start
 
 #### Scenario: [dev-routing/ambiguous-task] An ambiguous request asks instead of guessing
 - **WHEN** a request could mean either a task-matched playbook or another route (a technical feasibility question that could be product discovery, or a review of a change whose lifecycle is running)
 - **THEN** `dev` asks which one the user means, naming both, and writes nothing until they answer
 
 ### Requirement: Keywords keep working
-A request that starts with `/dev spec`, `/dev review`, `/dev discovery` or `/dev team` followed by a valid target SHALL select that playbook as before, with no added confirmation step.
+A request that starts with `/dev spec`, `/dev review`, `/dev discovery` or `/dev team` followed by an explicit target SHALL select that playbook as before, with no added confirmation step. An explicit target is: for `spec`, a change name with a `feat-`, `fix-` or `chore-` prefix in kebab case; for `review`, a change name, a branch name, a worktree or file path, or a PR number or URL; for `discovery`, a description of the idea or project; for `team`, what `playbook-team.md` accepts. A contextual reference ("this change", "it", "the PR", "that doc") is never an explicit target, even when the agent could resolve it.
+
+#### Scenario: [dev-routing/contextual-target] A contextual target goes through confirmation
+- **WHEN** the user invokes `/dev review this change` in a worktree whose change the agent could identify
+- **THEN** `dev` treats it as task-matched: it names the `review` playbook, the change it resolved and the write scope, and runs no reviewer and writes no ledger until the user confirms
 
 #### Scenario: [dev-routing/keyword-unchanged] A keyword with a valid target runs as before
 - **WHEN** the user invokes `/dev spec feat-example`
 - **THEN** `dev` runs the `spec` playbook for `feat-example` exactly as before this change, with no extra confirmation
 
 ### Requirement: Forgiving keyword targets
-When a `spec`, `review` or `discovery` keyword is followed by text that is not a valid target for that playbook, `dev` SHALL treat the request as task-matched: propose a target from the conversation, show the playbook, target and write scope, and wait for confirmation, rather than using the text as a change name or stopping without a proposal.
+When a `spec`, `review` or `discovery` keyword is followed by text that is not an explicit target for that playbook (Keywords keep working), `dev` SHALL treat the request as task-matched: propose a target from the conversation, show the playbook, target and write scope, and wait for confirmation, rather than using the text as a change name or stopping without a proposal.
 
 #### Scenario: [dev-routing/spec-invalid-name] An invalid change name gets a proposal
 - **WHEN** the user invokes `/dev spec it please` after discussing an issue
