@@ -125,7 +125,7 @@ check "dev-routing/preview-no-writes#reads-default-policy-from-host-and-stops" \
 check "dev-routing/plan-not-go#plan-request-is-not-go" \
   'has "$step0" "a request to show the plan is not a go, and neither is a request to state it .{0,80}: answer it and keep waiting"'
 check "dev-routing/conditional-go#conditions-need-fresh-go" \
-  'has "$step0" "a go with conditions or changes .{0,80} is not a go on that queue: apply the conditions, show the revised queue and wait for a fresh go"'
+  'start_boundary && has "$step0" "a go with conditions or changes \(.go, but don.t merge feat-b., .skip feat-c.\) is not a go on that queue: apply the conditions, show the revised queue \(after .don.t merge feat-b., .feat-b. shows as .merge-ready.\) and wait for a fresh go, taking no lock until then"'
 check "dev-routing/queue-frozen#set-never-grows" \
   'has "$freeze" "re-resolve the set now that the lock is held. the approved set never grows: a change that appears only now .{0,90} is excluded and reported as not in this run, never started"'
 check "dev-routing/queue-frozen#narrow-never-widens" \
@@ -173,7 +173,7 @@ check "dev-routing/declined#skill-decline-ends-run" \
 check "dev-routing/declined#team-step0-plain-decline-ends-run" \
   'has "$step0" "a plain decline ends the run \(.dev..s routing\)"'
 check "dev-routing/declined-redirect#replacement-request-routed-from-start" \
-  'has "$declined" "only a replacement request in the same answer .{0,40} is routed, from the start, as that request"'
+  'has "$declined" "only a replacement request in the same answer .{0,40} is routed, from the start, as that request, and the declined playbook still writes nothing"'
 check "dev-routing/ambiguous-task#skill-asks-which-instead-of-guessing" \
   'has "$taskm" "is ambiguous: ask which one the user means, naming both, and write nothing until they answer"'
 check "dev-routing/team-reinvocation#numbered-never-task-matches" \
