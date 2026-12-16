@@ -97,4 +97,4 @@ Issue #76: `dev` is meant to be one entry point that routes by task. Users who d
 
 ## Open questions
 
-- None blocking. The owner approved routing B at the first review, then asked for `team` by task and an evaluation of the Merge policy; this revision recommends A with P2 for their approval.
+- None. The owner approved routing B at the first review, then asked for `team` by task and an evaluation of the Merge policy, asked for the pstack-style simplification (the supervisor's copy is the only grant), and approved A with P2 on 2026-12-15.
