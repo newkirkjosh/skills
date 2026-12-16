@@ -57,6 +57,9 @@ numbered="$tmp/numbered"; line "$skill" '^   \*\*Numbered `team` invocations\.\*
 route35="$tmp/route35"; grep -E '^(3|5)\. ' "$skill" > "$route35"
 tail="$tmp/tail"; line "$skill" '^Wording selects' "$tail"
 
+# confirms_first: the task-match confirmation boundary in route 2 (show playbook, target, write scope; write nothing until confirmed).
+confirms_first() { has "$taskm" "show the selected playbook, its target and its .{0,3}write scope.{0,3}" && has "$taskm" "write nothing until the user confirms: no change folder, branch, worktree, lock, ledger or reviewer run"; }
+
 # ---- Merge grant: one complete condition in the first sentence, retained gates and paths
 check "dev-routing/policy-states-grant#names-go-ahead-and-queue" \
   'has "$grant" "An agent merges a PR only with the user.s go-ahead for that PR: in an active run of .dev.{1,2}s .team. playbook, the run.s queue as the user approved it lists that change for merging, as that run.s supervisor verifies; or the user asks it to merge that PR *$"'
@@ -79,7 +82,9 @@ check "dev-routing/log-edited#gate-log-edit-changes-nothing" \
 check "dev-routing/merge-outside-queue#gate-requires-change-in-queue-with-merge" \
   'has "$gate2" "change must be in that queue with effective disposition .merge.; a change not in the queue \(outside the approved queue, however it became merge-ready\) is refused"'
 check "dev-routing/merge-outside-queue#outcome-is-refused" \
-  'has "$gate2" "a refusal here is .{0,3}refused" && has "$outcomes" "not in the approved queue with effective disposition .merge. \(gate 2\) *\| *.{0,3}refused"'
+  'has "$gate2" "a refusal here is .{0,3}refused.{0,3}, with the reason in the report" && has "$outcomes" "not in the approved queue with effective disposition .merge. \(gate 2\) *\| *.{0,3}refused"'
+check "dev-routing/merge-outside-queue#supervisor-maps-refused-to-merge-ready" \
+  'has "$team" "\*\*refused\*\* \(a terminal reason: the policy forbids it, the sync limit, a rejected merge call; final as .merge-ready \(<reason>\).\)" && has "$team" "five outcomes: \*\*merged\*\*"'
 check "dev-routing/supervisor-lost#gate-refuses-without-copy" \
   'has "$gate2" "a supervisor that no longer holds its copy \(lost context, a different session, a resumed run\) refuses every merge, and each remaining pr stops at .merge-ready."'
 check "dev-routing/no-escalation#merge-ready-never-widens" \
@@ -126,14 +131,22 @@ check "dev-routing/spec-by-task#skill-confirms-before-writing" \
   'has "$taskm" "asks by task for a spec \(write or specify a change.s spec\)" && has "$taskm" "show the selected playbook, its target and its .{0,3}write scope.{0,3}" && has "$taskm" "write nothing until the user confirms: no change folder, branch, worktree, lock, ledger or reviewer run" && has "$taskm" "selects .spec., .review. or .discovery."'
 check "dev-routing/review-by-task#skill-and-playbook-accept-confirmed-task-match" \
   'has "$taskm" "a review \(of a change, a draft, or a pr.s hosted findings; a second opinion; a cross-review\)" && has "$review" "a request .dev. matched to this playbook by task and the user confirmed"'
+check "dev-routing/review-by-task#confirmation-boundary-no-reviewer-no-ledger" \
+  'confirms_first && has "$taskm" "selects .spec., .review. or .discovery." && has "$review" "asks the user for it, or confirms the one it resolved, and writes nothing until then: it runs no reviewer and creates no ledger, prompt or log file"'
 check "dev-routing/discovery-by-task#skill-and-playbook-accept-confirmed-task-match" \
   'has "$taskm" "product discovery \(whether an idea is worth building, viability, job stories\)" && has "$discovery" ".dev. matches a request for product discovery by task and the user confirms it"'
+check "dev-routing/discovery-by-task#confirmation-boundary-writes-nothing-first" \
+  'confirms_first && has "$taskm" "selects .spec., .review. or .discovery."'
 check "dev-routing/contextual-target#skill-contextual-reference-not-explicit" \
   'has "$explicit" "a contextual reference \(.{0,60}\) is never an explicit target, even when you could resolve it, so .{0,4}/dev review this change.{0,4} confirms first"'
+check "dev-routing/contextual-target#confirmation-boundary-writes-nothing-first" \
+  'confirms_first && has "$review" "or one with only a contextual reference \(.{0,40}\), asks the user for it, or confirms the one it resolved, and writes nothing until then: it runs no reviewer and creates no ledger"'
 check "dev-routing/spec-invalid-name#skill-falls-back-to-task-match" \
-  'has "$explicit" "for .spec., a kebab-case change name with a .feat-., .fix-. or .chore-. prefix" && has "$explicit" "anything else after a keyword \(.{0,40}\) is not a valid target: never use the words as a change name; handle the request as task-matched, below, proposing a target from the conversation"'
+  'has "$explicit" "for .spec., a kebab-case change name with a .feat-., .fix-. or .chore-. prefix" && has "$explicit" "anything else after a keyword \(.{0,40}\) is not a valid target: never use the words as a change name; handle the request as task-matched, below, proposing a target from the conversation \(for .spec., a .feat-., .fix-. or .chore-. change name\)"'
 check "dev-routing/declined#skill-decline-ends-run" \
   'has "$declined" "a plain decline of the shown playbook or queue .{0,40} ends the run: nothing is written and it starts no other route, since falling through would reach pickup or new work"'
+check "dev-routing/declined#team-step0-plain-decline-ends-run" \
+  'has "$step0" "a plain decline ends the run \(.dev..s routing\)"'
 check "dev-routing/declined-redirect#replacement-request-routed-from-start" \
   'has "$declined" "only a replacement request in the same answer .{0,40} is routed, from the start, as that request"'
 check "dev-routing/ambiguous-task#skill-asks-which-instead-of-guessing" \
@@ -145,7 +158,9 @@ check "dev-routing/team-reinvocation#team-reference-says-invocation-1-is-not-a-s
 
 # ---- Keyword path and headers
 check "dev-routing/keyword-unchanged#playbook-headers-allow-confirmed-task-match" \
-  'lacks "$discovery" "selected by that name only" && has "$dev/references/spec-writer.md" "task|confirm"'
+  'lacks "$discovery" "selected by that name only" && has "$discovery" "or .dev. matches a request for product discovery by task and the user confirms it" && has "$dev/references/spec-writer.md" "or .dev. matches a request to write the spec by task and the user confirms it" && has "$review" "either .{0,3}/dev review .{1,4}. with an explicit target or a request .dev. matched to this playbook by task and the user confirmed"'
+check "dev-routing/keyword-unchanged#explicit-target-keeps-no-confirmation-path" \
+  'has "$explicit" "a keyword keeps its no-confirmation path only when an explicit target follows it: for .spec., a kebab-case change name" && has "$explicit" "for .review., a change name, branch name, worktree or file path, or a pr number or url; for .discovery., a description of the idea or project"'
 check "dev-routing/keyword-unchanged#spec-with-explicit-target-skips-confirmation" \
   'has "$route2" "/dev spec <feat-name>. → .references/spec-writer.md." && has "$explicit" "a keyword keeps its no-confirmation path only when an explicit target follows it" && has "$tail" "keywords with an explicit target select them without that confirmation"'
 
