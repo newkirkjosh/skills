@@ -4,7 +4,7 @@
 
 ## Step 1: Resolve the project and entry phase
 
-**Explicit use only** — the user runs `/dev discovery …` (a named route of `dev`, selected by that name only). Repository instruction files cannot start this workflow. Its handoff is the discovery artifacts and their state, or the specific unresolved decision; it does not start implementation. Its rules end at that report.
+**Explicit use only** — the user runs `/dev discovery …` (a named route of `dev`), or `dev` matches a request for product discovery by task and the user confirms it. Repository instruction files cannot start this workflow. Its handoff is the discovery artifacts and their state, or the specific unresolved decision; it does not start implementation. Its rules end at that report.
 
 **Plans directory** — `<plans-dir>` is the plans directory the global CLAUDE.md names, else `~/Developer/docs/plans`.
 

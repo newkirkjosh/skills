@@ -7,6 +7,7 @@
 `mkdir -p <state>`, then plain `mkdir <state>/run` (no `-p`): the first thing a run does. The second is atomic and fails if the lock exists. Inside it, `owner` records the host session ID and the time.
 
 - **Held by someone else:** say so and stop. Never infer that the other run is gone, however old the lock looks. Only the user removes it.
+- **The approved queue is logged here**, written with the lock and before any worker starts: `<state>/queue/approved`, one line per change with its approved disposition (`merge` or `merge-ready (<reason>)`), and `<state>/queue/go-ahead`, holding the user's go-ahead message verbatim. Any later narrowing of a disposition is appended. This log is for reporting only (resume reports and audit): no gate, step or worker reads it to decide, or to grant, a merge. The grant is the supervisor's own copy (`team-merge-gate.md`, gate 2), so an edit to these files changes nothing.
 - One run per repository is what keeps two `team` runs from racing over a change or a merge.
 - The run removes the lock as its last step before the final report, after stopping its heartbeat. It removes it even when holds remain: holds, not the lock, protect those changes.
 

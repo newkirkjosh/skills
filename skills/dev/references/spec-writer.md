@@ -8,7 +8,7 @@
 - Starting work on a story group or change — `dev`'s `playbook-change.md` (step 2) reads this reference, `playbook-bug-fix.md` (step 4) uses its artifact formats, and the user runs `/dev spec <feat-name>` for the change folder alone
 - Archiving a completed feature — "archive feat-X" (only when explicitly instructed by `dev`, as the last commit of the change's own PR, after its sprint contract and cross-model review are final)
 
-**Explicit use only** — always an explicit act: `dev` reads it for a change it is running, or the user runs `/dev spec <feat-name>`. Its handoff is the verified artifact path, not an implementation or publication run; later requests do not inherit it.
+**Explicit use only** — always an explicit act: `dev` reads it for a change it is running, or the user runs `/dev spec <feat-name>`, or `dev` matches a request to write the spec by task and the user confirms it. Its handoff is the verified artifact path, not an implementation or publication run; later requests do not inherit it.
 
 **`/dev spec <feat-name>`** runs this reference alone, artifact only: no Scope Brief confirmation, `sprint-contract.md`, tracker mapping, role spawn or lifecycle phase, and `dev`'s route 1 has already checked the named change for an interrupted sync. A bare `/dev spec` with no change name asks the user for it and writes nothing.
 
