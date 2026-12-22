@@ -31,4 +31,4 @@ The archive action SHALL verify, after staging `openspec/specs`, that no file un
 
 #### Scenario: [spec-coverage/tracked-archive-unchanged] A normal archive proceeds
 - **WHEN** every file `merge` wrote is staged
-- **THEN** the post-staging check prints nothing and the archive continues as before
+- **THEN** the post-staging check shows only staged entries, with no `!!` or `??` line, and the archive continues as before
