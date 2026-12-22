@@ -2375,6 +2375,19 @@ run effective --living openspec/specs --change change --out out-mm2
 check "MM2: effective --out with a regular file at a living capability path exits 1 naming it" 'rc_eq 1 && has openspec/specs/b'
 check "MM2: that refused effective --out writes nothing" '[ ! -e "$root/out-mm2" ] && [ "$before" = "$(tree_hash "$root")" ]'
 
+# ---- hard-linked reports (change fix-spec-coverage-containment) ----
+# Contract: check refuses a report file with more than one hard link before parsing it, exit 2 naming it.
+hard_report() { base; mkdir -p "$root/openspec/fixtures"; mv "$root/reports/j.xml" "$root/openspec/fixtures/pass.xml"; ln "$root/openspec/fixtures/pass.xml" "$root/reports/j.xml"; }
+hard_refused() { rc_eq 2 && has reports/j.xml && printf '%s\n' "$out" | grep -qiF 'more than one hard link' && lacks "ok:"; }
+hard_report; ck
+check "spec-coverage/hardlinked-report-refused#fixture-link-count-2 exits 2 naming the report, crediting nothing" '[ "$(stat -c %h "$root/reports/j.xml")" = 2 ] && hard_refused'
+hard_report; run check --spec spec --sources 'tests/*.txt' --reports 'reports/*.xml' --not-before "$nb"
+check "spec-coverage/hardlinked-report-refused#glob-matched a glob-matched hard-linked report is refused too" 'hard_refused'
+base; printf 'not xml\n' > "$root/openspec/other"; rm "$root/reports/j.xml"; ln "$root/openspec/other" "$root/reports/j.xml"; ck
+check "spec-coverage/hardlinked-report-refused#before-parsing the refusal comes before the file is parsed" 'hard_refused && lacks "not a JUnit report"'
+base; ck
+check "spec-coverage/single-link-report-unchanged#exits-0 a report with one link is checked as before" '[ "$(stat -c %h "$root/reports/j.xml")" = 1 ] && rc_eq 0 && has "ok:"'
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
