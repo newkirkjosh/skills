@@ -23,7 +23,7 @@ When the evaluator's test run reports cached test results, every retry SHALL res
 - **THEN** `check` behaves as before and exits 0 when every tagged test passed
 
 ### Requirement: The archive commit carries every file merge wrote
-The archive action SHALL verify, after staging `openspec/specs`, that no file under it is ignored or untracked, and otherwise restore `openspec/specs` and stop, naming the paths.
+The archive action SHALL verify, after staging `openspec/specs`, that no file under it is ignored or untracked, whatever the user's git status settings, and otherwise restore `openspec/specs` and stop, naming the paths.
 
 #### Scenario: [spec-coverage/ignored-new-capability-stops] A new capability under an ignore rule stops the archive
 - **WHEN** `merge` writes a new capability whose path matches an ignore rule, and `git add -- openspec/specs` stages nothing for it
