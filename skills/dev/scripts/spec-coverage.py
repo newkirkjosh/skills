@@ -11,6 +11,7 @@ Subcommands (run as `python3 -I spec-coverage.py <subcommand>`):
 Spec directories hold `<capability>/spec.md`; a change folder holds
 `specs/<capability>/spec.md` deltas. A change folder whose `specs/` holds only a
 `stories.md` has no capability deltas: effective and merge do nothing for it.
+`check` refuses (exit 2) a report file with more than one hard link, before parsing it.
 Standard library only (needs Python 3.11 for tomllib).
 """
 import argparse
@@ -692,6 +693,14 @@ def validate_paths(entries, reports, forbid_dir=False):
     return None
 
 
+def report_hardlink_problems(reports):
+    """Messages for each report file whose link count is above 1: its bytes are also another file's
+    (a fixture's, say), so it is no evidence that this run wrote it. For `check` only: `clean`
+    removes just the report's own name."""
+    return [f"{r}: report has more than one hard link; refusing to read it"
+            for r in reports if os.path.isfile(r) and os.stat(r).st_nlink > 1]
+
+
 def resolve_reports(reports):
     """(targets, empty patterns, problems): plain entries stay as written, a glob entry is replaced by
     the files it matches (walked without following symlinks, each held to the report path rules)."""
@@ -879,6 +888,7 @@ def cmd_check(args):
             print(f"no evidence: {m}")
         return 2
     reports, empty_patterns, rprobs = resolve_reports(reports)
+    rprobs.extend(report_hardlink_problems(reports))
     if rprobs:
         for m in rprobs:
             print(f"no evidence: {m}")
