@@ -70,9 +70,20 @@ Callers resolve these paths from this skill's real directory: resolve the loaded
 
 ## Merging
 
-The merge command is `gh pr merge <n> --squash --delete-branch --match-head-commit <sha>`, run right after a fresh `pr-status.sh` exit-0 report for that same `<sha>`, with no push in between: the head guard makes the merge fail if a commit slipped in. Squash only.
+Which call merges depends on the caller. Squash only, and a passing report or a status request authorizes neither.
 
-An explicitly authorized standalone merge ("merge #34") runs the same collection `dev`'s completion uses: the policy file verified against repository authority, then `pr-status.sh` for the current head. It reports every repository gate it holds no evidence for as missing (a required converged cross-review, an evaluator result, an unresolved thread) and merges only when the repository's Merge policy grants it and nothing is missing. In a repository whose Merge policy requires review evidence that only a ledger records, a bare merge request with no ledger therefore reports that evidence as missing and stops; `dev` keeps that ledger.
+- **`dev`'s `team` supervisor:** follow the sibling `../dev/references/team-merge-gate.md` for the gates, the SHA-guarded REST call, the readback and every refusal. Nothing below is a team merge or a team fallback.
+- **Direct merge:** only for a merge the user explicitly requested, never inside a `team` run, on a candidate that passes repository policy and whose base is verified as having no merge queue (below), use `gh pr merge <n> --squash --delete-branch --match-head-commit <sha>`, right after a fresh `pr-status.sh` exit-0 report for that same `<sha>`, with no push in between: the head guard makes the merge fail if a commit slipped in. Never add `--auto` or `--admin`.
+
+Before a direct merge, read the queue setting for this PR; `pr-status.sh` doesn't collect it:
+
+```bash
+gh api graphql -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){isMergeQueueEnabled}}}' -f o=<owner> -f r=<repo> -F n=<n> --jq .data.repository.pullRequest.isMergeQueueEnabled
+```
+
+Only exit 0 with the output `false` verifies a non-queue target. On `true`, any other output or a failed read, don't merge by any route (the team gate's REST call isn't a fallback): report that the base uses a merge queue, or that its queue status is unknown, and leave the merge to the user. This command can't serve a queued base: `gh` refuses `--delete-branch` there, and the queue, not `--squash`, sets the merge method. An empty rulesets listing proves nothing, since classic branch protection can require a queue too.
+
+An explicitly requested direct merge ("merge #34") runs the same collection `dev`'s completion uses: the policy file verified against repository authority, then `pr-status.sh` for the current head. It reports every repository gate it holds no evidence for as missing (a required converged cross-review, an evaluator result, an unresolved thread) and merges only when the repository's Merge policy grants it and nothing is missing. In a repository whose Merge policy requires review evidence that only a ledger records, a bare merge request with no ledger therefore reports that evidence as missing and stops; `dev` keeps that ledger.
 
 ## Gotchas
 

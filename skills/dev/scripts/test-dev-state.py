@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Public CLI fixtures. The same file acts as deny-write git/gh/wt fakes."""
+"""Public CLI fixtures. The same file acts as deny-write git/gh fakes and a wt tripwire."""
 import copy
 import hashlib
 import json
@@ -39,9 +39,7 @@ def fake():
         return 97
 
     if name == "wt":
-        if args == ["list", "--format=json"]:
-            return emit({"items": state["worktrees"]})
-        return reject()
+        return reject()  # Inspection never calls worktrunk: its listing writes.
     if name == "gh":
         if args[:2] == ["repo", "view"]:
             if state.get("repo_unavailable"):
@@ -100,11 +98,15 @@ def fake():
         while read_args and read_args[0] in ("-C", "-c"):
             read_args = read_args[2:]
         if not read_args or read_args[0] not in {
-                "rev-parse", "for-each-ref", "show", "ls-tree", "diff",
-                "merge-base", "rev-list", "status", "symbolic-ref", "show-ref"}:
+                "rev-parse", "for-each-ref", "cat-file", "ls-files", "ls-tree", "diff",
+                "merge-base", "rev-list", "status", "symbolic-ref", "show-ref", "worktree"}:
+            return reject()
+        if read_args[0] == "worktree" and read_args[1:] != ["list", "--porcelain", "-z"]:
             return reject()
         return subprocess.run([os.environ["DEV_STATE_REAL_GIT"]] + args).returncode
+    at = state["root"]
     while args and args[0] in ("-C", "-c"):
+        at = args[1] if args[0] == "-C" else at
         args = args[2:]
     if not args:
         return reject()
@@ -112,8 +114,8 @@ def fake():
     if command == "rev-parse":
         if "--show-toplevel" in rest:
             return emit(state["root"])
-        if "--git-common-dir" in rest or "--git-dir" in rest:
-            return emit(state["common"])
+        if "--git-common-dir" in rest or "--absolute-git-dir" in rest:
+            return emit(state["common"] + ("\n" if "--show-prefix" in rest else ""))
         if "--is-inside-work-tree" in rest:
             return emit("true")
         if "MERGE_HEAD" in rest:
@@ -132,21 +134,33 @@ def fake():
         if ref == state.get("evaluated", PASS):
             return emit(ref)
         return 1
+    if command == "ls-files":
+        return 0  # No submodules here.
     if command == "symbolic-ref":
-        return emit("origin/main" if any("origin/HEAD" in x for x in rest) else state["branch"])
+        if any("origin/HEAD" in x for x in rest):
+            return emit("refs/remotes/origin/main")
+        checked_out = {t["path"]: t["branch"] for t in state["worktrees"]}
+        return emit("refs/heads/" + checked_out.get(at, state["branch"]))
+    if command == "worktree":
+        if rest != ["list", "--porcelain", "-z"]:
+            return reject()
+        sys.stdout.write("".join(
+            "worktree " + t["path"] + "\0HEAD " + HEAD + "\0branch refs/heads/" + t["branch"] + "\0"
+            + ("prunable gone\0" if t.get("prunable") else "") + "\0" for t in state["worktrees"]))
+        return 0
     if command == "status" and any(x.startswith("--porcelain") for x in rest):
         return emit(" M example.txt" if state.get("dirty") else "")
     if command == "branch" and ("--list" in rest or "--format" in " ".join(rest)):
         return emit("\n".join(state["branches"]))
     if command == "for-each-ref":
-        return emit("\n".join(state["branches"]))
+        return emit("\n".join("refs/heads/" + b for b in state["branches"]))
     if command == "show-ref":
         return 0 if rest[-1].removeprefix("refs/heads/") in state["branches"] else 1
-    if command == "diff" and "--stat" in rest:
+    if command == "diff" and "--name-only" in rest:
         if state.get("pending_only"):
             # Only the layer's pending-only coverage.toml commit sits outside the change folder.
-            return emit("" if ":!openspec/coverage.toml" in rest else " openspec/coverage.toml | 2 +")
-        return emit(" example.txt | 1 +" if state.get("implementation", True) else "")
+            return emit("" if ":!openspec/coverage.toml" in rest else "openspec/coverage.toml")
+        return emit("example.txt" if state.get("implementation", True) else "")
     if command == "diff" and "--quiet" in rest:
         return 1 if state.get("implementation", True) else 0
     if command == "merge-base":
@@ -157,17 +171,34 @@ def fake():
         return emit("\n".join(state.get("later", [])))
     if command == "log":
         return emit("\n".join(state.get("later", [])))
+    def blob_id(path):
+        return hashlib.sha1((path + "\0" + state["remote_files"][path]).encode()).hexdigest()
+
     if command in ("show", "cat-file", "ls-tree"):
+        if command == "cat-file" and rest[0] == "blob":
+            for path in state.get("remote_files", {}):
+                if blob_id(path) == rest[1]:
+                    return emit(state["remote_files"][path])
+            return 1
         if command == "ls-tree":
-            if "--name-only" not in rest:
+            if rest[0] != "-z":
                 return reject()
-            return emit("\n".join(state.get("remote_files", {})))
+            entries = {}
+            for path in state.get("remote_files", {}):
+                if path.startswith(rest[-1]):
+                    child, nested, _ = path[len(rest[-1]):].partition("/")
+                    entries[rest[-1] + child] = "040000 tree " + HEAD if nested else "100644 blob " + blob_id(path)
+            sys.stdout.write("".join(kind + "\t" + path + "\0" for path, kind in entries.items()))
+            return 0
         refpath = next((x for x in rest if ":" in x and not x.startswith("--")), "")
         path = refpath.split(":", 1)[1] if refpath else ""
         if path in state.get("remote_files", {}):
             if command == "cat-file" and "-e" in rest:
                 return 0
             return emit(state["remote_files"][path])
+        children = [p[len(path) + 1:] for p in state.get("remote_files", {}) if p.startswith(path + "/")]
+        if command == "show" and path and children:
+            return emit("tree " + refpath + "\n\n" + "\n".join(children))  # Real `show` succeeds on a tree.
         return 1
     if command == "config" and ("--get" in rest or rest == ["remote.origin.url"]):
         if any("url" in x for x in rest):
@@ -226,10 +257,7 @@ def run_tests(script):
                 ledger.write_text(state.pop("ledger"))
                 cli_args += ["--ledger", str(ledger)]
             state.update(root=str(root), common=str(common))
-            state["worktrees"] = [{"branch": state["branch"],
-                                   "worktree": {"path": str(root), "changes": state.get("dirty", False)},
-                                   "default_branch": {"ahead": 1, "behind": 0},
-                                   "head": {"sha": HEAD, "committed_at": "2026-01-01T00:00:00Z"}}]
+            state["worktrees"] = [{"branch": state["branch"], "path": str(root)}]
             if not state.pop("worktree"):
                 state["worktrees"] = []
             state["worktrees"] += state.pop("extra_worktrees", [])
@@ -413,13 +441,30 @@ def run_tests(script):
              mutate=change_file("scope-brief.md", "Playbook: change\n"
                                 + field.format(value="bug-fix extra") + "\n"))
     case("missing worktree never recreated", "Phase 4 steps 4–5, then Phase 5", mutate=update(worktree=False))
-    # wt lists branches without a worktree too; they carry no worktree key.
-    case("branch-only wt item for another branch is not a worktree", "Phase 4 steps 4–5, then Phase 5",
-         mutate=update(extra_worktrees=[{"branch": "feat/other", "display": "feat/other",
-                                         "head": {"sha": HEAD}}]))
-    case("branch-only wt item for the change branch is not a worktree", "Phase 4 steps 4–5, then Phase 5",
-         mutate=update(worktree=False, extra_worktrees=[{"branch": BRANCH, "display": BRANCH,
-                                                         "head": {"sha": HEAD}}]))
+    case("prunable worktree entry is not a usable checkout", "Phase 4 steps 4–5, then Phase 5",
+         mutate=update(worktree=False, merging=True,
+                       extra_worktrees=[{"branch": BRANCH, "path": "/", "prunable": True}]))
+    case("merged local branch without a worktree closes out", "Phase 6: Close-out",
+         mutate=update(worktree=False, prs=[pr("MERGED")]))
+
+    # Only blobs count in committed snapshots; a tree at a proposal path is absent.
+    def committed_only(proposal, archived=False, brief_too=False):
+        def mutate(s):
+            prefix = "openspec/changes/archive/" + CHANGE if archived else folder
+            remote = {prefix + "/tasks.md": files[folder + "/tasks.md"]}
+            if proposal:
+                remote[prefix + "/" + proposal] = "# Proposal\n"
+            s.update(files={}, remote_files=remote, worktree=False)
+        return mutate
+
+    for archived in (False, True):
+        label = " (archived)" if archived else ""
+        for proposal in (None, "proposal.md/child"):
+            case(("absent proposal" if not proposal else "proposal directory") + label
+                 + " asks for folder reconstruction", "Reconstruct change folder", "unresolved",
+                 committed_only(proposal, archived))
+        case("proposal blob reconstructs the brief" + label, "Reconstruct Scope Brief",
+             mutate=committed_only("proposal.md", archived))
     case("default-branch archive is discoverable", "Phase 5: Completion",
          mutate=combine(update(prs=[pr()], worktree=False),
                         lambda s: s.update(remote_files={p.replace("openspec/changes/", "openspec/changes/archive/", 1): v
