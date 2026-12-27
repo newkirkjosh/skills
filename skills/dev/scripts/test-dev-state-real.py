@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Routing regressions using offline real git refs, snapshots and worktrees."""
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import shutil
 import subprocess
@@ -25,6 +27,9 @@ class Fixture:
                         GIT_CONFIG_NOSYSTEM="1", GIT_AUTHOR_NAME="Fixture",
                         GIT_COMMITTER_NAME="Fixture", GIT_AUTHOR_EMAIL="fixture@example.com",
                         GIT_COMMITTER_EMAIL="fixture@example.com", GIT_OPTIONAL_LOCKS="0")
+        for name in subprocess.run([self.real_git, "rev-parse", "--local-env-vars"],
+                                   capture_output=True, text=True).stdout.split():
+            self.env.pop(name, None)  # A caller's repository variables must not redirect the fixture.
         self.git("init", "-q", "-b", "main", str(self.root), cwd=self.temp)
         self.write("README.md", "Fixture repository\n")
         self.commit("base")
@@ -64,9 +69,8 @@ class Fixture:
 
     def tree(self, branch, root=None):
         root = root or self.root
-        self.trees.append({"branch": branch, "worktree": {"path": str(root), "changes": False},
-                           "head": {"sha": self.git("rev-parse", branch)},
-                           "default_branch": {"ahead": 1, "behind": 0}})
+        # Real git reports the worktrees; this only adds them to the snapshot.
+        self.trees.append({"branch": branch, "path": str(root)})
 
     def contract(self, layer="catalog", checked=True):
         return ("\n## :" + layer + "\n- [" + ("x" if checked else " ") + "] Evidence\n"
@@ -125,10 +129,10 @@ class Fixture:
                    DEV_STATE_REAL_GIT=self.real_git, DEV_STATE_FIXTURE=str(fixture),
                    DEV_STATE_CALLS=str(self.temp / "calls"), DEV_STATE_VIOLATIONS=str(violations))
         # Include actual refs, the index and every worktree in the read-only check.
-        before = SNAPSHOT(self.root), [SNAPSHOT(Path(t["worktree"]["path"])) for t in self.trees if "worktree" in t]
+        before = SNAPSHOT(self.root), [SNAPSHOT(Path(t["path"])) for t in self.trees]
         result = subprocess.run(["bash", str(script), *args], cwd=cwd or self.root,
                                 env=env, text=True, capture_output=True, timeout=30)
-        after = SNAPSHOT(self.root), [SNAPSHOT(Path(t["worktree"]["path"])) for t in self.trees if "worktree" in t]
+        after = SNAPSHOT(self.root), [SNAPSHOT(Path(t["path"])) for t in self.trees]
         assert before == after, "repository, refs, index or worktree changed"
         assert not violations.exists(), "unsupported/mutating command: " + violations.read_text()
         return result
@@ -497,6 +501,8 @@ def main(script):
                         root=first_tree)
         f.state["issues"] = {"11": "CLOSED", "12": "OPEN"}
         f.pr("feat/example", "MERGED")
+        if not keep_tree:
+            f.git("branch", "-q", "-D", "feat/example")  # Phase 6 cleanup finished.
 
     for handoff, keep_tree in ((None, False), (None, True),
                                ("committed", False), ("committed", True),
@@ -727,35 +733,572 @@ def main(script):
                                   + (render(sha[:7], "yes") if last else ""))
             f.inspect(script, args, CLASSIFY)
 
-    for owner in ("other", "same"):
-        @test("N3: branch-only wt item for " + owner + " branch is not a worktree")
-        def branch_only_item(f, owner=owner):
-            f.implementation()
-            if owner == "same":
-                f.trees = []
-            branch = "feat/other" if owner == "other" else "feat/example"
-            f.trees.append({"branch": branch, "display": branch + " (branch only)",
-                            "head": {"sha": f.head}})
-            f.inspect(script, ["feat-example"], CLASSIFY)
-
     for issue_state in ("OPEN", "CLOSED"):
         for target in ("feat-example", "feat/example", "23"):
-            @test("W1: merged branch listed only as a branch-only wt item closes out for "
+            @test("W1: merged local branch without a worktree closes out for "
                   + issue_state.lower() + " issue and " + target + " input")
-            def merged_branch_only_item(f, issue_state=issue_state, target=target):
+            def merged_branch_only(f, issue_state=issue_state, target=target):
                 f.implementation()
-                f.trees = []  # The worktree was removed; the local branch remains.
-                f.git("checkout", "-q", "main")
+                f.trees = []
+                f.git("checkout", "-q", "main")  # The local branch remains, unattached.
                 f.state["branch"] = "main"
                 f.state["issues"] = {"11": issue_state}
                 f.pr(state="MERGED")
-                # Control: absent from wt list entirely, no close-out row applies.
-                f.inspect(script, [target],
-                          CLASSIFY if issue_state == "OPEN" else "Phase 6: Cleanup")
-                f.trees.append({"branch": "feat/example",
-                                "display": "feat/example (branch only)",
-                                "head": {"sha": f.head}})
                 f.inspect(script, [target], "Phase 6: Close-out")
+
+    def proposal_fixture(f, proposal, prefix="openspec/changes/"):
+        f.branch("feat/example")
+        directory = prefix + "feat-example/"
+        f.write(directory + "tasks.md", "# Tasks\n\n## :catalog\n- [ ] Implement\n")
+        if proposal:
+            f.write(directory + proposal, "# Proposal\n")
+        f.commit("folder without a brief")
+        f.git("checkout", "-q", "main")
+        f.state["branch"] = "main"
+
+    for prefix in ("openspec/changes/", "openspec/changes/archive/"):
+        for proposal, step, playbook in (
+                (None, "Reconstruct change folder", "unresolved"),
+                ("proposal.md/child", "Reconstruct change folder", "unresolved"),
+                ("proposal.md", "Reconstruct Scope Brief", "change")):
+            @test("A1: proposal " + str(proposal) + " under " + prefix + " routes by object type")
+            def proposal_object(f, proposal=proposal, step=step, playbook=playbook, prefix=prefix):
+                proposal_fixture(f, proposal, prefix)
+                f.inspect(script, ["feat/example"], step, playbook)
+
+    for directory in (False, True):
+        @test("A2: inherited proposal " + ("directory with changed children" if directory else "absent")
+              + " confers no ownership")
+        def inherited_tree(f, directory=directory):
+            folder = "openspec/changes/feat-onboarding/"
+            f.write(folder + "tasks.md", "# Tasks\n\n## :catalog\n- [ ] Implement\n")
+            f.write(folder + "scope-brief.md", "Playbook: change\n")
+            if directory:
+                f.write(folder + "proposal.md/base", "base\n")
+            base = f.commit("default folder")
+            f.git("update-ref", "refs/remotes/origin/main", base)
+            f.branch("fix/onboarding")
+            if directory:
+                f.write(folder + "proposal.md/child", "child\n")
+            f.write("example.py", "fixture = True\n")
+            f.commit("implementation")
+            f.git("checkout", "-q", "main")
+            f.state["branch"] = "main"
+            refs = f.git("for-each-ref")
+            # The brief makes this a verified folder, so only the comparison decides.
+            f.inspect(script, ["fix/onboarding"], "Reconstruct change folder", "unresolved")
+            assert f.git("for-each-ref") == refs, "inspection changed refs"
+
+    @test("P1: exact attached path with spaces, beside a similarly named branch and unusable entries")
+    def attached_path(f):
+        f.implementation()
+        f.git("checkout", "-q", "main")
+        f.state["branch"] = "main"
+        wanted = f.temp / "work tree with spaces"
+        other = f.temp / "work tree with spaces extra"
+        f.git("worktree", "add", "-q", str(wanted), "feat/example")
+        f.git("worktree", "add", "-q", "-b", "feat/example-extra", str(other), "main")
+        f.tree("feat/example", wanted)
+        (git_dir(f, other) / "MERGE_HEAD").write_text(f.base + "\n")
+        f.inspect(script, ["feat-example"], CLASSIFY)
+        (git_dir(f, wanted) / "MERGE_HEAD").write_text(f.base + "\n")
+        f.inspect(script, ["feat-example"], error="sync interrupted")
+        shutil.rmtree(wanted)  # Now prunable: no usable path, and nothing prunes it.
+        f.trees = []
+        f.inspect(script, ["feat-example"], CLASSIFY)
+        assert str(wanted) in f.git("worktree", "list", "--porcelain"), "inspection pruned a worktree"
+
+    @test("P5: a worktree path with a carriage return still stops for its merge in progress")
+    def carriage_return_path(f):
+        f.implementation()
+        f.git("checkout", "-q", "main")
+        f.state["branch"] = "main"
+        odd = f.temp / "odd\rpath"
+        f.git("worktree", "add", "-q", str(odd), "feat/example")
+        marker = Path(f.git("-C", str(odd), "rev-parse", "--absolute-git-dir")) / "MERGE_HEAD"
+        marker.write_text(f.base + "\n")
+        f.inspect(script, ["feat-example"], error="sync interrupted")
+
+    @test("P5: a repository path with a newline and a trailing space still stops for its merge in progress")
+    def newline_path(f):
+        f.implementation()
+        odd = f.temp / "re\npo "
+        f.root.rename(odd)
+        f.root, f.trees = odd, []
+        (odd / ".git/MERGE_HEAD").write_text(f.base + "\n")
+        f.inspect(script, ["feat-example"], error="sync interrupted")
+
+    def requested_sync(f):
+        return ["feat-example", "--sync-pr", "23", "--expected-head", f.head, "--default-sha", f.base]
+
+    @test("P15: a requested sync sees an untracked file the user's settings hide")
+    def hidden_untracked(f):
+        f.implementation()
+        f.pr()
+        f.git("config", "status.showUntrackedFiles", "no")
+        f.inspect(script, requested_sync(f), "Requested sync")
+        f.write("stray.txt", "local\n")
+        f.inspect(script, requested_sync(f), error="sync needs a clean worktree")
+
+    @test("P15: a requested sync sees a submodule change the user's settings hide")
+    def hidden_submodule(f):
+        f.implementation()
+        f.git("-c", "protocol.file.allow=always", "clone", "-q", str(f.root), str(f.root / "sub"))
+        f.git("add", "sub")
+        f.commit("submodule")
+        f.head = f.git("rev-parse", "HEAD")
+        f.pr()
+        f.git("config", "diff.ignoreSubmodules", "all")
+        f.inspect(script, requested_sync(f), "Requested sync")
+        f.git("config", "status.showUntrackedFiles", "no", cwd=f.root / "sub")
+        f.write("stray.txt", "local\n", f.root / "sub")
+        f.inspect(script, requested_sync(f), error="sync needs a clean worktree")
+        (f.root / "sub/stray.txt").unlink()
+        f.inspect(script, requested_sync(f), "Requested sync")
+        f.git("checkout", "-q", "--detach", f.base, cwd=f.root / "sub")
+        f.inspect(script, requested_sync(f), error="sync needs a clean worktree")
+
+    @test("P15: a requested sync sees a submodule switched to a branch with no commit")
+    def orphan_submodule(f):
+        f.implementation()
+        sub = f.root / "sub"
+        f.git("clone", "-q", str(f.root), str(sub))
+        f.git("add", "sub")
+        f.commit("submodule")
+        f.head = f.git("rev-parse", "HEAD")
+        f.pr()
+        f.inspect(script, requested_sync(f), "Requested sync")
+        f.git("switch", "-q", "--orphan", "scratch", cwd=sub)
+        assert not f.git("status", "--porcelain", "--ignore-submodules=none"), "control: status shows the change"
+        f.inspect(script, requested_sync(f), error="sync needs a clean worktree")
+
+    @test("P15: a requested sync sees a change in a nested submodule its parent hides")
+    def hidden_nested_submodule(f):
+        f.implementation()
+        middle, inner = f.root / "sub", f.root / "sub/inner"
+        f.git("clone", "-q", str(f.root), str(middle))
+        f.git("clone", "-q", str(f.root), str(inner))
+        f.git("config", "-f", ".gitmodules", "submodule.inner.path", "inner", cwd=middle)
+        f.git("config", "-f", ".gitmodules", "submodule.inner.url", "../inner", cwd=middle)
+        f.git("config", "-f", ".gitmodules", "submodule.inner.ignore", "all", cwd=middle)
+        f.git("add", "-f", ".gitmodules", "inner", cwd=middle)
+        f.commit("inner", middle)
+        f.git("add", "sub")
+        f.commit("submodule")
+        f.head = f.git("rev-parse", "HEAD")
+        f.pr()
+        f.inspect(script, requested_sync(f), "Requested sync")
+        f.write("stray.txt", "local\n", inner)
+        assert not f.git("status", "--porcelain", "--ignore-submodules=none"), "control: the parent shows the change"
+        f.inspect(script, requested_sync(f), error="sync needs a clean worktree")
+
+    @test("P15: a requested sync refuses an edit core.ignoreStat hides")
+    def ignored_stat(f):
+        f.implementation()
+        f.pr()
+        f.git("config", "core.ignoreStat", "true")
+        f.git("checkout", "-q", "main")
+        f.git("checkout", "-q", "feat/example")
+        f.write("example.py", "edited = True\n")
+        assert not f.git("status", "--porcelain"), "control: status shows the edit"
+        f.inspect(script, requested_sync(f), error="sync needs a clean worktree")
+
+    @test("P15: a requested sync accepts a sparse checkout, but not a file present despite its skip flag")
+    def sparse(f):
+        f.implementation()
+        f.pr()
+        f.git("update-index", "--skip-worktree", "README.md")
+        (f.root / "README.md").unlink()
+        f.inspect(script, requested_sync(f), "Requested sync")
+        f.write("README.md", "edited\n")
+        assert not f.git("status", "--porcelain"), "control: status shows the edit"
+        f.inspect(script, requested_sync(f), error="sync needs a clean worktree")
+
+    @test("P16: a submodule's checkout is read where it is, not in its git directory")
+    def submodule_checkout(f):
+        f.implementation()
+        outer = f.temp / "outer"
+        f.git("init", "-q", "-b", "main", str(outer), cwd=f.temp)
+        f.git("-c", "protocol.file.allow=always", "submodule", "--quiet", "add", str(f.root), "sub", cwd=outer)
+        f.root, f.trees = outer / "sub", []
+        f.git("fetch", "-q", "origin", "main:refs/remotes/origin/main")
+        f.pr()
+        f.inspect(script, ["feat-example"], CLASSIFY)
+        f.write("openspec/changes/feat-example/handoff.md", "Resume here\n")
+        f.inspect(script, ["feat-example"], "Handoff: Resume here")
+
+    @test("P16: a checkout with a separate git directory is read, or reported when it can't be found")
+    def separate_git_dir(f):
+        f.implementation()
+        f.pr()
+        f.git("init", "-q", "--separate-git-dir", str(f.temp / "metadata"))
+        f.write("openspec/changes/feat-example/handoff.md", "Resume here\n")
+        f.inspect(script, ["feat-example"], "Handoff: Resume here")
+        f.git("worktree", "add", "-q", "-b", "feat/other", str(f.temp / "linked"), "main")
+        f.inspect(script, ["feat-example"], error="can't locate the checkout of feat/example", cwd=f.temp / "linked")
+
+    for configured in (False, True):
+        @test("P16: a separate git directory named .git is not its checkout" + (", from a linked worktree" if configured else ""))
+        def separate_dot_git(f, configured=configured):
+            f.implementation()
+            f.pr()
+            (f.temp / "storage").mkdir()
+            f.git("init", "-q", "--separate-git-dir", str(f.temp / "storage/.git"))
+            f.write("openspec/changes/feat-example/handoff.md", "Resume here\n")
+            at = None
+            if configured:
+                at = f.temp / "linked"
+                f.git("worktree", "add", "-q", "-b", "feat/other", str(at), "main")
+                f.git("config", "extensions.worktreeConfig", "true")
+                f.git("config", "--worktree", "core.worktree", str(f.root))
+            f.inspect(script, ["feat-example"], "Handoff: Resume here", cwd=at)
+
+    @test("P17: a branch that only moves a submodule has an implementation, whatever the user's diff settings")
+    def submodule_only(f):
+        sub = f.root / "dep"
+        f.git("clone", "-q", str(f.root), str(sub))
+        f.git("add", "dep")
+        f.base = f.commit("dependency")
+        f.git("update-ref", "refs/remotes/origin/main", f.base)
+        f.branch("feat/example")
+        f.folder(contracts="")
+        f.git("-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "newer", cwd=sub)
+        f.commit("move the dependency")
+        f.tree("feat/example")
+        f.git("config", "diff.ignoreSubmodules", "all")
+        f.inspect(script, ["feat-example"], "Phase 3: Evaluation (start)")
+
+    @test("P17: a checked-out branch in a partial clone is routed without its base's file contents")
+    def partial_checkout(f):
+        f.implementation()
+        f.write("README.md", "Changed\n")
+        f.head = f.commit("change an existing file")
+        f.git("config", "uploadpack.allowFilter", "true")
+        clone = f.temp / "partial"
+        f.git("clone", "-q", "--filter=blob:none", "file://" + str(f.root), str(clone), cwd=f.temp)
+        f.git("update-ref", "refs/remotes/origin/main", f.base, cwd=clone)
+        f.pr()
+        f.root, f.trees = clone, []
+        f.inspect(script, ["feat-example"], CLASSIFY)
+
+    @test("P17: a change with its own folder needs nothing from the default branch's folder listing")
+    def missing_listing(f):
+        f.implementation()
+        f.git("checkout", "-q", "main")
+        f.folder("feat-previous", prefix="openspec/changes/archive/")
+        f.base = f.commit("previous change")
+        f.git("checkout", "-q", "feat/example")
+        f.git("config", "uploadpack.allowFilter", "true")
+        clone = f.temp / "partial"
+        f.git("clone", "-q", "--filter=tree:3", "file://" + str(f.root), str(clone), cwd=f.temp)
+        f.git("update-ref", "refs/remotes/origin/main", f.base, cwd=clone)
+        f.pr()
+        f.root, f.trees = clone, []
+        for target in ("feat-example", "feat/example", "23"):
+            f.inspect(script, [target], CLASSIFY)
+
+    @test("P17: a branch that only shares the prefix needn't be readable, but a declared layer must be")
+    def sibling_missing(f):
+        f.implementation(layers=("catalog", "api"), issues="catalog: 11\napi: 12\n")
+        for name in ("feat/example-extra", "feat/example-api"):
+            f.git("checkout", "-q", "-b", name, "main")
+            f.write(name + ".txt", "x\n")
+            f.commit(name)
+        f.git("checkout", "-q", "feat/example")
+        f.git("config", "uploadpack.allowFilter", "true")
+        clone = f.temp / "partial"
+        f.git("clone", "-q", "--filter=tree:0", "file://" + str(f.root), str(clone), cwd=f.temp)
+        f.git("update-ref", "refs/remotes/origin/main", f.base, cwd=clone)
+        f.pr()
+        f.state["issues"]["12"] = "OPEN"
+        f.root, f.trees = clone, []
+        f.git("cat-file", "-p", f.base + "^{tree}")  # The merge base, for the implementation check.
+        f.git("update-ref", "refs/heads/feat/example-extra", "refs/remotes/origin/feat/example-extra")
+        for target in ("feat-example", "feat/example", "23"):
+            f.inspect(script, [target], CLASSIFY)
+        f.git("update-ref", "refs/heads/feat/example-api", "refs/remotes/origin/feat/example-api")
+        f.inspect(script, ["feat-example"], error="unavailable evidence")
+
+    @test("P17: the same holds once the first layer's branch is gone")
+    def sibling_missing_later_layer(f):
+        f.implementation("feat/example-api", layers=("catalog", "api"), issues="catalog: 11\napi: 12\n",
+                         contracts=f.contract("api"))
+        f.git("checkout", "-q", "-b", "feat/example-extra", "main")
+        f.write("extra.txt", "x\n")
+        f.commit("unrelated")
+        f.git("checkout", "-q", "feat/example-api")
+        f.git("config", "uploadpack.allowFilter", "true")
+        clone = f.temp / "partial"
+        f.git("clone", "-q", "--filter=tree:0", "file://" + str(f.root), str(clone), cwd=f.temp)
+        f.git("update-ref", "refs/remotes/origin/main", f.base, cwd=clone)
+        f.pr("feat/example-api")
+        f.state["issues"] = {"11": "CLOSED", "12": "OPEN"}
+        f.root, f.trees = clone, []
+        f.git("cat-file", "-p", f.base + "^{tree}")
+        f.inspect(script, ["feat-example"], CLASSIFY)
+        f.git("update-ref", "refs/heads/feat/example-extra", "refs/remotes/origin/feat/example-extra")
+        f.inspect(script, ["feat-example"], CLASSIFY)
+
+    @test("P13: a caller's literal pathspecs don't turn change-folder commits into an implementation")
+    def literal_pathspecs(f):
+        f.branch("feat/example")
+        f.folder()
+        f.head = f.commit("change folder only")
+        f.tree("feat/example")
+        f.env["GIT_LITERAL_PATHSPECS"] = "1"
+        f.inspect(script, ["feat-example"], "Phase 2: Implementation")
+
+    for missing, kept in (("files", "blob:none"), ("folders", "tree:4")):
+        @test("P17: a layer branch is resolved without the unrelated " + missing + " a partial clone lacks")
+        def unrelated_missing(f, kept=kept):
+            # Files are missing from the branch's own sparse checkout; folders
+            # only from the default branch, since a checkout fetches its own.
+            on_branch = kept == "blob:none"
+            previous = lambda: (f.folder("feat-previous", prefix="openspec/changes/archive/"), f.commit("previous change"))[1]
+            if on_branch:
+                f.base = previous()
+            f.branch("feat/example-api")
+            f.folder(layers=("api",), issues="api: 11\n", contracts=f.contract("api"))
+            f.write("example.py", "fixture = True\n")
+            f.head = f.commit("implementation")
+            if not on_branch:
+                f.git("checkout", "-q", "main")
+                f.base = previous()
+                f.git("checkout", "-q", "feat/example-api")
+            f.git("config", "uploadpack.allowFilter", "true")
+            clone = f.temp / "partial"
+            f.git("clone", "-q", *(["--sparse"] if on_branch else []), "--filter=" + kept, "file://" + str(f.root), str(clone), cwd=f.temp)
+            if on_branch:
+                f.git("sparse-checkout", "set", "openspec/changes/feat-example", cwd=clone)
+            f.git("update-ref", "refs/remotes/origin/main", f.base, cwd=clone)
+            f.pr("feat/example-api")
+            f.root, f.trees = clone, []
+            f.inspect(script, ["feat/example-api"], CLASSIFY)
+
+    @test("P15: a requested sync doesn't start a configured file monitor")
+    def file_monitor(f):
+        f.implementation()
+        f.pr()
+        monitor, started = f.temp / "monitor", f.temp / "started"
+        monitor.write_text("#!/bin/sh\n: > '" + str(started) + "'\nprintf 'token\\0/\\0'\n")
+        monitor.chmod(0o755)
+        f.git("config", "core.fsmonitor", str(monitor))
+        f.git("status", "--porcelain")
+        assert started.exists(), "control: status never ran the monitor"
+        started.unlink()
+        f.inspect(script, requested_sync(f), "Requested sync")
+        assert not started.exists(), "inspection started the file monitor"
+        # The same setting handed down by `git -c`, as to an alias, wins over the repository's.
+        f.env["GIT_CONFIG_PARAMETERS"] = "'core.fsmonitor=" + str(monitor) + "'"
+        f.inspect(script, requested_sync(f), "Requested sync")
+        assert not started.exists(), "inspection started an inherited file monitor"
+
+    @test("P6: a tag named like the branch doesn't hide the branch")
+    def same_name_tag(f):
+        f.implementation()
+        f.pr(state="MERGED")
+        f.git("checkout", "-q", "main")
+        f.trees = []
+        f.state["branch"] = "main"
+        f.git("tag", "feat/example", "refs/heads/feat/example")
+        f.inspect(script, ["feat-example"], "Phase 6: Close-out")
+
+    @test("P7: inspecting a partial clone fetches nothing and reports the missing objects")
+    def partial_clone(f):
+        f.implementation()
+        f.git("checkout", "-q", "main")
+        f.git("config", "uploadpack.allowFilter", "true")
+        clone = f.temp / "partial"
+        f.git("clone", "-q", "--filter=blob:none", "file://" + str(f.root), str(clone), cwd=f.temp)
+        f.git("update-ref", "refs/heads/feat/example", "refs/remotes/origin/feat/example", cwd=clone)
+        f.root, f.trees = clone, []
+        f.state["branch"] = "main"
+        f.inspect(script, ["feat-example"], error="unavailable evidence")
+
+    @test("P5: the documented implementation lookup answers in a partial clone without fetching")
+    def documented_lookup(f):
+        f.implementation()
+        f.write("README.md", "Changed\n")
+        f.commit("change an existing file")
+        f.git("checkout", "-q", "main")
+        f.git("config", "uploadpack.allowFilter", "true")
+        clone = f.temp / "partial"
+        f.git("clone", "-q", "--no-checkout", "--filter=blob:none", "file://" + str(f.root), str(clone), cwd=f.temp)
+        f.git("update-ref", "refs/heads/feat/example", "refs/remotes/origin/feat/example", cwd=clone)
+        text = (Path(script).resolve().parent.parent / "references/lifecycle.md").read_text()
+        command = re.search(r"`(GIT_NO_LAZY_FETCH=1 git --no-literal-pathspecs diff [^`]*refs/heads/<branch> [^`]*)`", text)[1]
+        command = command.replace("<default>", "main").replace("<branch>", "feat/example")
+        before = SNAPSHOT(clone)
+        result = subprocess.run(["bash", "-c", command], cwd=clone, env=f.env, capture_output=True, text=True)
+        assert result.returncode == 0 and result.stdout.split() == ["README.md", "example.py"], result.stdout + result.stderr
+        assert SNAPSHOT(clone) == before, "the lookup wrote to the clone"
+        # Exclusions keep their meaning for a caller that sets literal pathspecs.
+        f.git("branch", "-q", "feat/docs", "main")
+        f.git("checkout", "-q", "feat/docs")
+        f.folder("feat-docs")
+        f.commit("change folder only")
+        f.git("update-ref", "refs/remotes/origin/main", f.base)
+        result = subprocess.run(["bash", "-c", command.replace("feat/example", "feat/docs")], cwd=f.root,
+                                env=dict(f.env, GIT_LITERAL_PATHSPECS="1"), capture_output=True, text=True)
+        assert result.returncode == 0 and not result.stdout, result.stdout + result.stderr
+
+    def wrap_git(f, body):
+        # `$real` is git itself; `body` handles calls it wants to change.
+        (f.bin / "git").write_text("#!/usr/bin/env bash\nreal='" + f.real_git + "'\n" + body + '\nexec "$real" "$@"\n')
+
+    def inherited_legacy(f):
+        f.folder("feat-onboarding")
+        base = f.commit("default folder")
+        f.git("update-ref", "refs/remotes/origin/main", base)
+        f.branch("fix/onboarding")
+        f.write("example.py", "fixture = True\n")
+        f.commit("implementation")
+        f.git("checkout", "-q", "main")
+        f.state["branch"] = "main"
+        return base
+
+    @test("P8: a failed read of the inherited snapshot is unavailable, never ownership")
+    def failed_inherited_read(f):
+        base = inherited_legacy(f)
+        f.inspect(script, ["fix/onboarding"], "Reconstruct change folder", "unresolved")
+        wrap_git(f, '[ "$1" = ls-tree ] && [ "$2" = -z ] && [ "$3" = ' + base + " ] && { echo injected >&2; exit 128; }")
+        f.inspect(script, ["fix/onboarding"], error="unavailable evidence")
+
+    @test("P9: a branch that moves between listing and reading can't mix two commits")
+    def moving_ref(f):
+        f.branch("feat/example")
+        folder = "openspec/changes/feat-example/"
+        f.write(folder + "proposal.md", "# Proposal\n")
+        f.write(folder + "tasks.md", "# Tasks\n\n## :catalog\n")
+        first = f.commit("files")
+        shutil.rmtree(f.root / folder)
+        f.write(folder + "proposal.md/child", "child\n")
+        f.write(folder + "tasks.md", "# Moved\n")
+        second = f.commit("tree")
+        f.git("checkout", "-q", "main")
+        f.state["branch"] = "main"
+        # The branch lists as the first commit; any later read by ref name sees the second.
+        wrap_git(f, 'echo "$*" >>"' + str(f.temp / "reads") + '"\n'
+                 + 'if [ "$1" = ls-tree ] && [ "$3" = refs/heads/feat/example ]; then exec "$real" ls-tree -z ' + first
+                 + ' "${@:4}"; fi\ncase "$*" in *refs/heads/feat/example:*) exec "$real" "${@//refs\\/heads\\/feat\\/example/' + second + '}" ;; esac')
+        f.inspect(script, ["feat-example"], "Reconstruct Scope Brief")
+        reads = (f.temp / "reads").read_text()
+        assert "cat-file blob " in reads and "refs/heads/feat/example:" not in reads, "content read by ref name: " + reads
+
+    @test("P10: a submodule at the design path is not a design")
+    def design_gitlink(f):
+        f.branch("feat/example")
+        folder = "openspec/changes/feat-example/"
+        f.write(folder + "proposal.md", "# Proposal\n")
+        f.write(folder + "tasks.md", "# Tasks\n\n## :catalog\n")
+        f.git("add", ".")
+        f.git("update-index", "--add", "--cacheinfo", "160000," + f.base + "," + folder + "design.md")
+        f.git("-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "gitlink")
+        f.git("checkout", "-q", "-f", "main")
+        f.state["branch"] = "main"
+        f.inspect(script, ["feat-example"], "Reconstruct Scope Brief")
+
+    @test("P11: a tag named like the default remote ref doesn't replace it")
+    def default_ref_tag(f):
+        f.implementation()
+        f.pr()
+        f.git("tag", "origin/main", "HEAD")
+        f.inspect(script, ["feat-example"], CLASSIFY)
+
+    for occupant in ("plain folder", "another repository"):
+        @test("P12: a worktree path now holding a " + occupant + " is not a checkout")
+        def reused_path(f, occupant=occupant):
+            f.implementation()
+            f.pr()
+            f.git("checkout", "-q", "main")
+            f.state["branch"], f.trees = "main", []
+            linked = f.temp / "linked"
+            f.git("worktree", "add", "-q", "--lock", str(linked), "feat/example")
+            linked.rename(f.temp / "moved")
+            if occupant == "another repository":
+                f.git("init", "-q", str(linked))
+            f.write("openspec/changes/feat-example/scope-brief.md", "Playbook: bug-fix\n", linked)
+            f.write("openspec/changes/feat-example/handoff.md", "unrelated\n", linked)
+            f.inspect(script, ["feat-example"], CLASSIFY)
+
+    @test("P12: a worktree path now holding another worktree of this repository is not that checkout")
+    def swapped_worktree(f):
+        f.implementation()
+        f.pr()
+        f.git("checkout", "-q", "main")
+        f.state["branch"], f.trees = "main", []
+        linked, other = f.temp / "linked", f.temp / "other-tree"
+        f.git("worktree", "add", "-q", "--lock", str(linked), "feat/example")
+        f.git("worktree", "add", "-q", "-b", "feat/other", str(other), "main")
+        linked.rename(f.temp / "moved")
+        other.rename(linked)
+        f.write("openspec/changes/feat-example/scope-brief.md", "Playbook: bug-fix\n", linked)
+        f.write("openspec/changes/feat-example/handoff.md", "unrelated\n", linked)
+        f.inspect(script, ["feat-example"], CLASSIFY)
+
+    @test("P14: a remote-only PR is read at its verified head, even if a fetch moves the ref")
+    def moving_remote_ref(f):
+        f.implementation()
+        f.pr()
+        head = f.git("rev-parse", "HEAD")
+        f.write("openspec/changes/feat-example/handoff.md", "unverified head\n")
+        moved = f.commit("later push")
+        f.git("checkout", "-q", "main")
+        f.state["branch"], f.trees = "main", []
+        f.git("update-ref", "refs/remotes/origin/feat/example", head)
+        f.git("branch", "-q", "-D", "feat/example")
+        # The ref verifies at the PR head, then any listing by name sees the later push.
+        wrap_git(f, '[ "$1" = ls-tree ] && exec "$real" "${@/refs\\/remotes\\/origin\\/feat\\/example/' + moved + '}"')
+        f.inspect(script, ["feat/example"], CLASSIFY)
+
+    @test("P13: a caller's repository variables don't redirect the inspection")
+    def caller_variables(f):
+        f.implementation()
+        other = f.temp / "other"
+        f.git("init", "-q", str(other))
+        f.env["GIT_DIR"] = str(other / ".git")
+        try:
+            result = subprocess.run(["bash", str(script), "feat-example"], cwd=f.root, env=dict(
+                f.env, PATH=str(f.bin) + os.pathsep + f.env["PATH"], DEV_STATE_REAL_GIT=f.real_git,
+                DEV_STATE_FIXTURE=str(f.temp / "fixture.json"), DEV_STATE_CALLS=str(f.temp / "calls"),
+                DEV_STATE_VIOLATIONS=str(f.temp / "violations")),
+                text=True, capture_output=True, timeout=30, input=(f.temp / "fixture.json").write_text(json.dumps(f.state)) and "")
+        finally:
+            del f.env["GIT_DIR"]
+        assert "Step: " + CLASSIFY in result.stdout.splitlines(), result.stdout + result.stderr
+
+    @test("P4: an unrelated worktree with a non-UTF-8 path doesn't break inspection")
+    def undecodable_path(f):
+        f.implementation()
+        (f.bin / "git").unlink()  # The proxy decodes output; use the real git.
+        odd = os.fsencode(f.temp) + b"/odd-\xff"
+        subprocess.run([b"git", b"-C", os.fsencode(f.root), b"worktree", b"add", b"-q", b"-b", b"feat/other", odd, b"main"],
+                       check=True, capture_output=True, env=f.env)
+        f.inspect(script, ["feat-example"], CLASSIFY)
+
+    @test("P2: detached checkout leaves only the local branch as evidence")
+    def detached_checkout(f):
+        f.implementation()
+        f.git("checkout", "-q", "--detach")
+        f.state["branch"] = "main"
+        f.pr(state="MERGED")
+        # A merge in the detached checkout isn't the branch's.
+        (f.root / ".git/MERGE_HEAD").write_text(f.base + "\n")
+        f.inspect(script, ["feat-example"], "Phase 6: Close-out")
+
+    @test("P3: unproxied git leaves every file, including .git, with the same content and mtime")
+    def no_cache(f):
+        f.implementation()
+        f.pr()
+        (f.bin / "git").unlink()  # The helper runs the real git; wt stays a tripwire.
+
+        def state():
+            return {str(p.relative_to(f.root)): (p.lstat().st_mtime_ns, p.read_bytes() if p.is_file() else None)
+                    for p in f.root.rglob("*")}
+
+        before = state()
+        f.inspect(script, ["feat-example"], CLASSIFY)
+        assert state() == before, "inspection changed repository metadata"
 
     # Routing step 1 precedes every GitHub read: a real unfinished journal or
     # MERGE_HEAD in the change's worktree is reported with GitHub unavailable.
@@ -1170,15 +1713,21 @@ def main(script):
         f.inspect(script, ["feat-example", "--sync-pr", "23", "--expected-head", f.base,
                            "--default-sha", f.base], error="unavailable", absent="missing change state")
 
-    failed = 0
-    for name, function in tests:
+    def attempt(case):
         try:
             with tempfile.TemporaryDirectory(prefix="dev-state-real-") as temp:
-                function(Fixture(temp))
-            print("ok   " + name)
+                case[1](Fixture(temp))
         except (AssertionError, OSError, subprocess.TimeoutExpired) as exc:
-            failed += 1
-            print("FAIL " + name + ": " + str(exc).replace("\n", " | "))
+            return str(exc).replace("\n", " | ")
+        return None
+
+    # Every case has its own repository, so they can run side by side.
+    with ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 1)) as pool:
+        outcomes = list(pool.map(attempt, tests))
+    failed = 0
+    for (name, _), problem in zip(tests, outcomes):
+        failed += problem is not None
+        print("ok   " + name if problem is None else "FAIL " + name + ": " + problem)
     print("\n" + str(len(tests) - failed) + " passed, " + str(failed) + " failed (real git)")
     return bool(failed)
 

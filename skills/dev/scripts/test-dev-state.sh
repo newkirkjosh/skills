@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Offline routing fixtures; every external git/gh/wt call passes a deny-write fake.
+# Offline routing fixtures; git and gh pass deny-write fakes, and any wt call fails.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 status=0

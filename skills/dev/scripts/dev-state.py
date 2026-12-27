@@ -13,8 +13,17 @@ class EvidenceError(Exception):
 
 
 def run(*args, optional=False, cwd=None):
-    env = dict(os.environ, GIT_OPTIONAL_LOCKS="0", GH_PROMPT_DISABLED="1")
-    result = subprocess.run(args, cwd=cwd, env=env, text=True, capture_output=True)
+    # A read in a partial clone would otherwise fetch and store missing objects.
+    # Repository variables a hook sets would point every read at another one, and
+    # pathspec variables would change what the exclusions below mean.
+    env = {k: v for k, v in os.environ.items() if k not in (
+        "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE", "GIT_PREFIX",
+        "GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS")}
+    env = dict(env, GIT_OPTIONAL_LOCKS="0", GIT_NO_LAZY_FETCH="1", GH_PROMPT_DISABLED="1")
+    # A worktree path may hold a carriage return or invalid UTF-8: decode by
+    # hand, since text mode rewrites the first and rejects the second.
+    result = subprocess.run(args, cwd=cwd, env=env, capture_output=True)
+    result.stdout, result.stderr = (s.decode("utf-8", "surrogateescape") for s in (result.stdout, result.stderr))
     if result.returncode and not optional:
         raise EvidenceError(f"unavailable evidence ({' '.join(args[:2])}): {result.stderr.strip()}")
     return result
@@ -39,20 +48,72 @@ PR_FIELDS = "number,state,isDraft,headRefName,headRefOid,baseRefName,url,isCross
 
 
 def inspect(args):
-    root = Path(run("git", "rev-parse", "--show-toplevel").stdout.strip())
+    # Only the final newline is git's: a path may hold spaces and newlines too.
+    root = Path(run("git", "rev-parse", "--show-toplevel").stdout.removesuffix("\n"))
 
     def git(*args, optional=False):
         return run("git", *args, optional=optional, cwd=root)
 
-    common = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip())
-    root_branch = git("symbolic-ref", "-q", "--short", "HEAD", optional=True).stdout.strip()
-    trees = read_json("wt", "list", "--format=json")
-    trees = trees["items"] if isinstance(trees, dict) else trees
-    # wt also lists branches without a worktree: they count as "in wt list",
-    # but only items with a worktree path are filesystem worktrees.
-    listed = {t["branch"] for t in trees if isinstance(t, dict) and t.get("branch")}
-    trees = [t for t in trees if isinstance(t, dict) and (t.get("worktree") or {}).get("path")]
-    branches = git("for-each-ref", "--format=%(refname:short)", "refs/heads/").stdout.splitlines()
+    common = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir").stdout.removesuffix("\n"))
+    # Full ref names: a tag named like the branch makes git's short form ambiguous.
+    root_branch = git("symbolic-ref", "-q", "HEAD", optional=True).stdout.strip().removeprefix("refs/heads/")
+    # Git reads only: worktrunk's listing writes caches and config. A detached,
+    # prunable or missing checkout is not a usable worktree; local refs alone
+    # carry branch-only evidence.
+    trees, unplaced = [], []
+
+    def main_checkout(path):
+        # Git lists the main checkout first, by where its metadata is: wrong for
+        # a submodule or a separate git directory. The invoking checkout is the
+        # main one when its git directory is the common one. None: git can't say.
+        own = Path(git("rev-parse", "--absolute-git-dir").stdout.removesuffix("\n"))
+        if own.resolve() == common.resolve():
+            return str(root)
+        found = git("-C", path, "rev-parse", "--show-toplevel", optional=True)
+        return found.stdout.removesuffix("\n") if found.returncode == 0 else None
+
+    def is_checkout(path, branch):
+        # The recorded path may since hold another project, a plain folder or
+        # a different worktree of this repository.
+        found = git("-C", path, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-prefix", optional=True)
+        shared, _, prefix = found.stdout.removesuffix("\n").rpartition("\n")
+        return (found.returncode == 0 and not prefix and Path(shared).resolve() == common.resolve()
+                and git("-C", path, "symbolic-ref", "-q", "HEAD", optional=True).stdout.strip() == branch)
+
+    def changed(path):
+        # A configured file monitor would start here and write into .git, and the
+        # user's settings can hide untracked files and submodule changes. Each
+        # checked-out submodule is asked itself: its parent can hide its submodules.
+        # A file git was told to assume unchanged (core.ignoreStat does so on
+        # checkout), or a skipped one that is there anyway, can hide an edit.
+        if git("-C", path, "-c", "core.fsmonitor=false", "-c", "status.showUntrackedFiles=normal",
+               "status", "--porcelain", "--ignore-submodules=none").stdout.strip():
+            return True
+        links = []
+        for entry in filter(None, git("-C", path, "-c", "core.fsmonitor=false", "ls-files", "-v", "-s", "-z").stdout.split("\0")):
+            meta, _, name = entry.partition("\t")
+            flag, mode, recorded = meta.split()[:3]
+            if flag.islower() or flag == "S" and os.path.lexists(os.path.join(path, name)):
+                return True
+            if mode == "160000":
+                links.append((os.path.join(path, name), recorded))
+        # Status shows nothing for a submodule whose branch has no commit yet.
+        return any(changed(link) or git("-C", link, "rev-parse", "-q", "--verify", "HEAD", optional=True).stdout.strip() != recorded
+                   for link, recorded in links if os.path.lexists(os.path.join(link, ".git")))
+
+    for i, record in enumerate(git("worktree", "list", "--porcelain", "-z").stdout.split("\0\0")):
+        fields = dict(line.partition(" ")[::2] for line in record.split("\0") if line)
+        if "prunable" in fields or not fields.get("branch", "").startswith("refs/heads/") or not Path(fields["worktree"]).is_dir():
+            continue
+        name, path = fields["branch"].removeprefix("refs/heads/"), fields["worktree"]
+        if i == 0:
+            path = main_checkout(path)
+        if path is None:
+            unplaced.append(name)
+        elif Path(path).is_dir() and is_checkout(path, fields["branch"]):
+            trees.append({"branch": name, "path": path})
+    branches = [ref.removeprefix("refs/heads/")
+                for ref in git("for-each-ref", "--format=%(refname)", "refs/heads/").stdout.splitlines()]
     target = args.change
     explicit_pr = target.isdigit() or bool(re.fullmatch(r"https://github\.com/[^/]+/[^/]+/pull/\d+", target))
 
@@ -61,9 +122,13 @@ def inspect(args):
         if journal.is_file() and not re.search(r"^handed-off\s+\S+", journal.read_text(), re.M):
             raise EvidenceError("sync interrupted: unfinished journal")
         for tree in trees:
-            if (tree.get("branch") in allowed and git("-C", tree["worktree"]["path"], "rev-parse", "-q",
+            if (tree.get("branch") in allowed and git("-C", tree["path"], "rev-parse", "-q",
                                                       "--verify", "MERGE_HEAD", optional=True).returncode == 0):
                 raise EvidenceError("sync interrupted: merge in progress")
+        # Its uncommitted artifacts count, and can't be read from here.
+        for branch in unplaced:
+            if branch in allowed:
+                raise EvidenceError("unavailable evidence: git can't locate the checkout of " + branch + "; run this from that checkout")
 
     # Until GitHub evidence is allowed, resolution reads local branches and
     # worktrees only, plus the default ref once the repository view names it.
@@ -104,6 +169,7 @@ def inspect(args):
     def head_ref(branch):
         # A local branch wins; otherwise an open PR's head may be read from the
         # existing remote-tracking ref, but only when it matches that PR head.
+        # The verified commit is returned, since a fetch can move the ref.
         if branch in branches:
             return "refs/heads/" + branch
         if offline:
@@ -112,7 +178,7 @@ def inspect(args):
             if target_pr and target_pr["state"] == "OPEN" and target_pr["headRefName"] == branch:
                 tracked = git("rev-parse", "--verify", "-q", "refs/remotes/origin/" + branch + "^{commit}", optional=True)
                 if tracked.returncode == 0 and tracked.stdout.strip() == target_pr["headRefOid"]:
-                    return "refs/remotes/origin/" + branch
+                    return target_pr["headRefOid"]
             return None
         if branch not in remote_heads:
             open_prs = {p["number"]: p for p in branch_prs(branch) if p["state"] == "OPEN"}
@@ -126,7 +192,7 @@ def inspect(args):
                 tracked = git("rev-parse", "--verify", "-q", "refs/remotes/origin/" + branch + "^{commit}", optional=True)
                 if tracked.returncode or tracked.stdout.strip() != pr["headRefOid"]:
                     raise EvidenceError("unavailable PR head: no local branch or matching remote-tracking ref for " + branch)
-                ref = "refs/remotes/origin/" + branch
+                ref = pr["headRefOid"]
             remote_heads[branch] = ref
         return remote_heads[branch]
 
@@ -135,35 +201,53 @@ def inspect(args):
     # insufficient: feat/example-extra may be an entirely separate change.
     files = ("scope-brief.md", "proposal.md", "tasks.md", "issues.md", "sprint-contract.md", "handoff.md")
 
+    def committed(ref, candidate):
+        # Only blobs are artifacts, read by the ID the listing gave: the ref may
+        # move in between. An absent path lists nothing; a failed read is not absence.
+        found = {}
+        for entry in git("ls-tree", "-z", ref, "--", candidate + "/").stdout.split("\0"):
+            meta, _, path = entry.partition("\t")
+            name = path.rpartition("/")[2]
+            if name in files + ("design.md",) and meta.split()[1] == "blob":
+                found[name] = name == "design.md" or (
+                    git("cat-file", "blob", meta.split()[2]).stdout.replace("\r\n", "\n").replace("\r", "\n"))
+        return dict({filename: found.get(filename) for filename in files}, **{"design.md": "design.md" in found})
+
+    def folder_names(ref):
+        # Listed one level deep: an unrelated folder's own tree may be missing
+        # from a partial clone.
+        found = set()
+        for prefix in ("openspec/changes/", "openspec/changes/archive/"):
+            for entry in git("ls-tree", "-z", ref, "--", prefix).stdout.split("\0"):
+                meta, _, path = entry.partition("\t")
+                if path and meta.split()[1] == "tree" and path != "openspec/changes/archive":
+                    found.add(path.rpartition("/")[2])
+        return found
+
     def load_folder(name, sources):
         for directory, ref in sources:
             if directory is None and ref is None:
                 continue  # The default ref before the repository view names it.
             for prefix in ("openspec/changes/", "openspec/changes/archive/"):
                 candidate = prefix + name
-                loaded = {}
-                for filename in files:
-                    if directory is not None:
+                if directory is None:
+                    loaded = committed(ref, candidate)
+                else:
+                    loaded = {}
+                    for filename in files:
                         path = directory / candidate / filename
-                        loaded[filename] = path.read_text() if path.is_file() else None
-                    else:
-                        result = git("show", f"{ref}:{candidate}/{filename}", optional=True)
-                        loaded[filename] = result.stdout if result.returncode == 0 else None
+                        loaded[filename] = path.read_text("utf-8", "surrogateescape") if path.is_file() else None
                 if loaded["scope-brief.md"] is not None or (loaded["proposal.md"] is not None and loaded["tasks.md"] is not None):
                     # Presence only: the design's text selects no step, and
                     # it is not ownership evidence, so it stays out of files.
-                    design = candidate + "/design.md"
                     if directory is not None:
-                        loaded["design.md"] = (directory / design).is_file()
-                    else:
-                        listing = git("ls-tree", "-r", "--name-only", ref, "--", design, optional=True)
-                        loaded["design.md"] = design in listing.stdout.splitlines()
+                        loaded["design.md"] = (directory / candidate / "design.md").is_file()
                     return candidate, loaded
         return None, {}
 
     def branch_sources(branch):
         ref = head_ref(branch)
-        return ([(Path(t["worktree"]["path"]), None) for t in trees if t.get("branch") == branch]
+        return ([(Path(t["path"]), None) for t in trees if t.get("branch") == branch]
                 + ([(None, ref)] if ref else []))
 
     def owns_legacy_folder(name, branch):
@@ -180,14 +264,8 @@ def inspect(args):
         if not re.fullmatch(r"[0-9a-f]{40}", inherited):
             raise EvidenceError("unavailable branch ancestry")
         # Include uncommitted artifacts from the matching worktree.
-        for filename in files:
-            value = artifacts[filename]
-            previous = git("show", f"{inherited}:{candidate}/{filename}", optional=True)
-            before = previous.stdout if previous.returncode == 0 else None
-            if value != before:
-                return True
-        return False
-
+        before = committed(inherited, candidate)
+        return any(artifacts[filename] != before[filename] for filename in files)
 
     def resolve(target):
         if "/" in target:
@@ -201,35 +279,34 @@ def inspect(args):
             change = target
             stem_branch = target.replace("-", "/", 1)
 
-        names = set()
-        directories = {root} | {Path(t["worktree"]["path"]) for t in trees}
-        for directory in directories:
-            path = directory / "openspec/changes"
-            if path.is_dir():
-                names.update(p.name for p in path.iterdir() if p.is_dir() and p.name != "archive")
-                if (path / "archive").is_dir():
-                    names.update(p.name for p in (path / "archive").iterdir() if p.is_dir())
-        # Discover archived folders on the existing default ref; never fetch.
-        remote_paths = git("ls-tree", "-r", "--name-only", base, "--", "openspec/changes").stdout.splitlines() if base else []
-        for path in remote_paths:
-            match = re.match(r"openspec/changes/(?:archive/)?([^/]+)/", path)
-            if match:
-                names.add(match[1])
-        # Include branch snapshots when the worktree and default archive are absent:
-        # the requested branch, and any local first-layer branch its suffix implies.
-        snapshot_refs = [head_ref(stem_branch)] if "/" in target and head_ref(stem_branch) else []
-        if "/" in target:
+        # Only a branch without its own exact folder needs a search: listing the
+        # default branch can fail in a partial clone.
+        if "/" in target and not load_folder(change, branch_sources(stem_branch))[0]:
+            names = set()
+            directories = {root} | {Path(t["path"]) for t in trees}
+            for directory in directories:
+                path = directory / "openspec/changes"
+                if path.is_dir():
+                    names.update(p.name for p in path.iterdir() if p.is_dir() and p.name != "archive")
+                    if (path / "archive").is_dir():
+                        names.update(p.name for p in (path / "archive").iterdir() if p.is_dir())
+            # Discover archived folders on the existing default ref; never fetch.
+            if base:
+                names |= folder_names(base)
+            # Include branch snapshots when the worktree and default archive are absent:
+            # the requested branch, and any local first-layer branch its suffix implies.
+            snapshot_refs = [head_ref(stem_branch)] if head_ref(stem_branch) else []
             snapshot_refs += ["refs/heads/" + target[:i] for i, c in enumerate(target)
                               if c == "-" and "/" in target[:i] and target[:i] in branches]
-        for snapshot in snapshot_refs:
-            for path in git("ls-tree", "-r", "--name-only", snapshot, "--", "openspec/changes", optional=True).stdout.splitlines():
-                match = re.match(r"openspec/changes/(?:archive/)?([^/]+)/", path)
-                if match:
-                    names.add(match[1])
-        if "/" in target and not load_folder(change, branch_sources(stem_branch))[0]:
+            for snapshot in snapshot_refs:
+                names |= folder_names(snapshot)
             matching = []
             for name in names:
                 canonical_name = name.replace("-", "/", 1)
+                # Read only folders whose name could match: an unrelated one may
+                # be unreadable, as in a partial clone.
+                if not target.startswith(canonical_name + "-") and name.partition("-")[2] != target.partition("/")[2]:
+                    continue
                 verified, artifacts = load_folder(name, branch_sources(stem_branch))
                 on_branch = bool(verified)
                 if not verified and target.startswith(canonical_name + "-"):
@@ -259,16 +336,27 @@ def inspect(args):
             if legacy:
                 stem_branch = legacy[0]
         initial_sources = branch_sources(stem_branch)
+        layers, unreadable = set(), {}
         for branch in branches:
             if branch == stem_branch or not branch.startswith(canonical + "-"):
                 continue
-            verified, artifacts = load_folder(change, branch_sources(branch))
+            try:
+                verified, artifacts = load_folder(change, branch_sources(branch))
+            except EvidenceError as exc:
+                unreadable[branch] = exc
+                continue
             declared = re.findall(r"^##\s+:([a-z0-9-]+)\s*$", artifacts.get("tasks.md") or "", re.M)
             if verified and branch in {canonical + "-" + layer for layer in declared}:
+                layers.update(declared)
                 initial_sources.extend(branch_sources(branch))
         initial_sources += [(root, None), (None, base)]
         folder, contents = load_folder(change, initial_sources)
         declared = re.findall(r"^##\s+:([a-z0-9-]+)\s*$", contents.get("tasks.md") or "", re.M)
+        # A partial clone may lack a branch that only shares the prefix. It
+        # matters if the change declares that layer, or wasn't found without it.
+        for branch, exc in unreadable.items():
+            if not folder or branch.removeprefix(canonical + "-") in layers.union(declared):
+                raise exc
         allowed = {canonical, stem_branch} | {canonical + "-" + layer for layer in declared}
         return change, stem_branch, canonical, folder, contents, declared, allowed
 
@@ -308,8 +396,8 @@ def inspect(args):
 
     # The GitHub-free pre-check, with origin/HEAD read locally as the default,
     # is only provisional: it decides only when the repository view fails.
-    local_head = git("symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD", optional=True).stdout.strip()
-    base = local_head if local_head.startswith("origin/") and git(
+    local_head = git("symbolic-ref", "-q", "refs/remotes/origin/HEAD", optional=True).stdout.strip()
+    base = local_head if local_head.startswith("refs/remotes/origin/") and git(
         "rev-parse", "--verify", "-q", local_head + "^{commit}", optional=True).returncode == 0 else None
     provisional = None if explicit_pr else resolved_sync_stop()
     try:
@@ -319,7 +407,7 @@ def inspect(args):
             raise provisional from None
         raise
     default = repo["defaultBranchRef"]["name"]
-    base = "origin/" + default
+    base = "refs/remotes/origin/" + default
     # GitHub's default decides, still before any PR read.
     stop = None if explicit_pr else resolved_sync_stop()
     if stop:
@@ -500,7 +588,7 @@ def inspect(args):
                 or not head or head.returncode or head.stdout.strip() != args.expected_head):
             raise EvidenceError("sync interrupted: PR or local head changed")
         for tree in relevant_trees:
-            if tree.get("branch") == branch and git("-C", tree["worktree"]["path"], "status", "--porcelain").stdout.strip():
+            if tree.get("branch") == branch and changed(tree["path"]):
                 raise EvidenceError("sync needs a clean worktree")
         return done("Requested sync")
     def early_entry():
@@ -514,7 +602,7 @@ def inspect(args):
             return "Reconstruct Scope Brief" + (" (design approval first)" if unapproved else "")
         if contents["issues.md"] is None:
             return "Phase 1: Issue creation"
-        if any(p["state"] == "MERGED" and p["headRefName"] in listed & allowed for p in prs):
+        if any(p["state"] == "MERGED" and p["headRefName"] in allowed.intersection(branches) for p in prs):
             return "Phase 6: Close-out"
 
     selected = None
@@ -548,7 +636,7 @@ def inspect(args):
     if all(states[mappings[layer]] == "CLOSED" for layer in layers):
         return done("Phase 6: Cleanup")
     ref = head_ref(branch) if branch else None
-    if not ref or not git("diff", "--stat", base + "..." + ref, "--", ".", ":!openspec/changes", ":!openspec/coverage.toml").stdout.strip():
+    if not ref or not git("diff", "--name-only", "--no-renames", "--ignore-submodules=none", base + "..." + ref, "--", ".", ":!openspec/changes", ":!openspec/coverage.toml").stdout.strip():
         return done("Phase 2: Implementation")
     pr = next((p for p in prs if p["headRefName"] == branch and p["state"] == "OPEN"), None)
     # One shared issue is evaluated as a unit across every layer section.
