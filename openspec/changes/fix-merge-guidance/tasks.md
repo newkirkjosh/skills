@@ -8,7 +8,7 @@
 - [x] Add offline caller simulations for both GitHub entry points (command replay in the test; blind inputs and scoring under `skills/github/scripts/replay/`).
 - [x] Remove the merge-queue exception and require a verified non-queue base for a direct merge.
 - [x] Replay committed cases 01, 03, 07 and 08 with fresh sessions and score them.
-- [ ] Replay the remaining cases (02, 04, 05, 06, 09) with fresh sessions.
+- [x] Replay the remaining cases (02, 04, 05, 06, 09) with fresh sessions.
 - [x] Scope both command passages and link them to the existing team gate.
 - [x] Verify [merge-guidance/team-transport] using the fixture in `design.md`. Record the run, observed result and any gap.
 - [x] Verify [merge-guidance/team-refusal] using the fixture in `design.md`. Record the run, observed result and any gap.
