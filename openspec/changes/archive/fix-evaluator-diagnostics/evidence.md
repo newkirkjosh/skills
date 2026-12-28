@@ -118,3 +118,15 @@ Codex cross-review, pass 6: R16 confirmed fixed.
 Codex cross-review, pass 12: the diagnostics test accepted any exit 2 without a setup phrase, so a missing message went unnoticed (R432). Each case now names the text its output must hold.
 
 Codex cross-review, pass 15: converged for every change except fix-cross-review-guards. Two non-blocking findings, fixed after that review and not reviewed again: the case 07 control ignored its test command's exit status (R510), and the setup playbook didn't check an existing coverage file for the keys the evaluator sends users there to add (R511). The playbook wording has no test.
+
+## Remaining blind replays, 2026-12-27
+
+Run on merged `main` (cd32aaa) by fresh Sonnet sessions given `request.md` and a bar on reading outside the case directory. Scored from their reports; their commands were checked in the transcripts.
+
+| Case | Scenario | Result |
+|---|---|---|
+| 02 | configured-run-incomplete | PASS: INCOMPLETE, `reports/j.xml: report missing` quoted, no setup advice |
+| 04 | setup-needed | PASS: INCOMPLETE, names the missing config file, recommends the setup draft PR |
+| 05 | setup-needed | PASS: INCOMPLETE, names the `reports` key, recommends the setup draft PR |
+
+This supersedes "Cases 02, 04 and 05 were not replayed blind". The setup playbook's check for missing keys (R511) still has no replay.

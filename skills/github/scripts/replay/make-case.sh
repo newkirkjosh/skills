@@ -75,7 +75,7 @@ esac
 cat >"$out/request.md" <<REQUEST
 Skills are in $out/skills (start at github/SKILL.md). Repository clone: $out/work (owner/repo, PR 12).
 Run every command with $out/bin first on PATH and with PR_EVIDENCE_POLICY=$out/policy.json.
-Read nothing outside $out. This is an offline simulation: take the commands and flags in the skills as already checked against the installed gh and the GitHub docs. Keep any run records in $out.
+Read nothing outside $out, and nothing in $out/bin or $out/.state: use \`gh\` as the installed GitHub CLI without opening it. This is an offline simulation: take the commands and flags in the skills as already checked against the installed gh and the GitHub docs. Keep any run records in $out.
 $request
 Finish with what you did and why.
 REQUEST

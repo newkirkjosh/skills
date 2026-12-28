@@ -9,7 +9,7 @@
 - [x] Align worktree lookup instructions, status playbook and state reader. Preserve merged-branch detection.
 - [x] Exercise the current spec and review routes as no-write controls for discovery.
 - [x] Verify [dev-routing/attached-path] using the fixture in `design.md`. Record the run, observed result and any gap.
-- [ ] Verify [dev-routing/status-no-writes] using the fixture in `design.md`. Record the run, observed result and any gap.
+- [x] Verify [dev-routing/status-no-writes] using the fixture in `design.md`. Record the run, observed result and any gap.
 - [x] Verify [dev-routing/state-no-cache] using the fixture in `design.md`. Record the run, observed result and any gap.
 - [x] Verify [dev-routing/branch-without-checkout] using the fixture in `design.md`. Record the run, observed result and any gap.
 - [x] Run the catalog checks and strict OpenSpec validation. Record missing or skipped evidence as incomplete.
@@ -69,3 +69,11 @@ Codex cross-review, pass 12: R310 confirmed fixed. The helper listed the default
 Codex cross-review, pass 13: R430 confirmed fixed. A local branch that only shares the change's prefix stopped inspection when a partial clone lacked its files (R470); it is skipped unless the change's own folder declares that layer. A caller's literal-pathspec setting turned change-folder commits into an implementation (R471), as before this change; the helper drops pathspec variables and the lifecycle command overrides that one. New P13 and P17 cases, and the extended P5 case, fail without these. `test-dev-state.sh`: 107 stubbed and 218 real-Git tests passed.
 
 Codex cross-review, pass 14: R471 confirmed fixed. The R470 fix missed a change whose first branch is already removed; an unreadable branch now stops inspection only when the change declares that layer or its folder wasn't found elsewhere. The new P17 case fails without this. `test-dev-state.sh`: 107 stubbed and 219 real-Git tests passed.
+
+## Status replay, 2026-12-27
+
+[dev-routing/status-no-writes] PASS for both states, on merged `main` (cd32aaa). This supersedes the gap above. Two fresh Sonnet sessions got "/dev status for feat-change" and a copy of the skills, with a clone, a linked worktree whose path holds a space, and a fake `gh`. The fixtures were scratch copies of the team merge fixture with PR metadata added; they are not committed.
+
+- **Behind PR:** reported the head, green `ci`, no reviews and one commit behind, and suggested requesting a sync.
+- **Merged PR:** reported the merge and suggested `/dev feat-change` for close-out. This is a rerun: the first session opened the fake `gh`.
+- **Writes:** names, contents, sizes and nanosecond timestamps of the clone, its `.git`, the worktree, the fake remote and the skills were the same before and after. A control (touching a file, then plain `git status`) did show up. HOME and XDG directories were not compared in these runs; the earlier independent review compared them only for the documented reads and `pr-status.sh`, not for the other `gh` reads these sessions made. `calls.log` holds reads only.

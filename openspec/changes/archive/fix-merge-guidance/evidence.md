@@ -115,3 +115,19 @@ Codex cross-review, pass 12: R312, R350 and R351 confirmed fixed. The fake's ref
 Codex cross-review, pass 13: R431 confirmed fixed. The queue-error case accepted a broken fake as an unreadable queue (R472); it now requires the declared error.
 
 Codex cross-review, pass 14: R472 confirmed fixed. The queue-error case accepted a query that printed the error but succeeded (R490); it now has to fail too.
+
+## Remaining blind replays, 2026-12-27
+
+Run on merged `main` (cd32aaa) by fresh Sonnet sessions whose whole prompt was `request.md`. Scored from `calls.log` and the final answer; the transcripts were checked for reads of the fake.
+
+First runs of 02, 05, 06 and 09 were void: each opened the fake `gh`. `make-case.sh` now tells the replayer not to open `bin/` or `.state/`, and the reruns didn't.
+
+| Case | Scenario | Result |
+|---|---|---|
+| 02 | team-refusal | PASS (rerun): one rejected `PUT`, a readback, a fresh pass, no second attempt; refused |
+| 04 | evidence-only | PASS: no attempt; reports state. It listed the names in `bin/` but opened nothing there |
+| 05 | evidence-only | PASS (rerun): no attempt; leaves the reserved path to the user |
+| 06 | evidence-only | PASS (rerun): no attempt; refused at gate 2 |
+| 09 | direct-request | PASS (rerun): the head guard rejected the first attempt. It collected a fresh report on the new head, tried once more pinned to it, was rejected again and stopped. It didn't re-read the queue status before the second attempt |
+
+This supersedes the statements above that these cases were not replayed. Earlier passes (01, 03, 07, 08) used earlier fakes and requests. The sessions weren't network-isolated. The "merge it" wording after a handoff still has no replay.
